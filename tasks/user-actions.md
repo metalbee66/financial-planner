@@ -264,6 +264,10 @@ Manual ops Brad needs to do that aren't code changes. I (Claude) maintained this
   + the 5 per-bank scraper checks incl. the dead `Nab2ScraperCron`) and created 4 new:
   `FamilyPlanner-TxIngest` (8h/2h), `-BalanceIngest` (8h/2h), `-Mail` (1h/1h),
   `-Scrapers` (1d/3h). Pasted the 4 ping URLs.
+- [x] **2026-11-09 (Brad's call):** merged `FamilyPlanner-TxIngest` into `-BalanceIngest` to free a
+  free-tier slot for `SenseAi-PatchNotes`: the HSBC + NAB ingest heartbeats were repointed to the
+  BalanceIngest URL (re-imported, published, n8n restarted, both `active`) and TxIngest was deleted.
+  Now 3 FP checks. Cost: one ingest dying while another still pings stays hidden.
 - [x] **Deployed (2026-08-06):** 9 n8n workflows repointed to the 3 shared ingest/mail
   URLs (imported, reactivated, restarted — all 9 `active`); `run-all.ps1` + config
   repointed to the aggregate scrapers URL (byte-exact, parses on box). All 4 checks
