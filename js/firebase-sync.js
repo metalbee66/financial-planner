@@ -327,23 +327,25 @@ export function setupRealtimeListeners() {
 export async function initialSync() {
     console.log('Starting initial sync...');
 
-    const fbCY = await fbLoad('budget_cy26');
+    // Fetch every key in parallel — sequential awaits cost one database
+    // round trip each (~200ms to asia-southeast1), all before first render.
+    const [fbCY, fbNY, fbWA, fbAcct, fbGl, fbEq, fbInbox, fbProjects, fbDetails] = await Promise.all([
+        'budget_cy26', 'budget_ny27', 'week_actuals_cy26', 'accounts_data', 'gl_mappings',
+        'email_queue', 'bank_inbox', 'projects', 'details',
+    ].map(fbLoad));
 
     if (fbCY && fbCY.outgoings && fbCY.outgoings.length > 0) {
         // Firebase has valid data — use it
         state.budgetCY = fbCY;
         state.budgetCY.outgoings.forEach(migrateOutgoing);
 
-        const fbNY = await fbLoad('budget_ny27');
         if (fbNY && fbNY.outgoings) {
             state.budgetNY = fbNY;
             state.budgetNY.outgoings.forEach(migrateOutgoing);
         }
 
-        const fbWA = await fbLoad('week_actuals_cy26');
         if (fbWA) state.weekActuals = migrateWeekActuals(fbWA);
 
-        const fbAcct = await fbLoad('accounts_data');
         if (fbAcct && fbAcct.banking) {
             const migrated = migrateAccounts(fbAcct);
             state.accountsData = migrated;
@@ -353,25 +355,21 @@ export async function initialSync() {
             if (migrated !== fbAcct) fbSave('accounts_data', migrated);
         }
 
-        const fbGl = await fbLoad('gl_mappings');
         if (fbGl && typeof fbGl === 'object' && !Array.isArray(fbGl)) state.glMappings = fbGl;
 
         // v2.0.2: pm_dlbooks load removed. Brad signed off on the cleanup;
         // the key is deleted on next boot via maybeCleanupLegacyPMData and
         // the migration runner gracefully handles undefined state.pmData.
 
-        const fbEq = await fbLoad('email_queue');
         if (fbEq && typeof fbEq === 'object' && !Array.isArray(fbEq)) {
             localStorage.setItem('email_queue', JSON.stringify(fbEq));
         }
 
-        const fbInbox = await fbLoad('bank_inbox');
         if (fbInbox) {
             state.bankInbox = sanitiseBankInbox(fbInbox);
             localStorage.setItem('bank_inbox', JSON.stringify(state.bankInbox));
         }
 
-        const fbProjects = await fbLoad('projects');
         if (fbProjects && Array.isArray(fbProjects.items)) {
             state.projectsData = {
                 ...fbProjects,
@@ -394,7 +392,6 @@ export async function initialSync() {
             };
         }
 
-        const fbDetails = await fbLoad('details');
         if (fbDetails && Array.isArray(fbDetails.sections)) {
             state.detailsData = sanitiseDetails(fbDetails);
             localStorage.setItem('details', JSON.stringify(state.detailsData));
