@@ -245,7 +245,7 @@ app/
 ├── CHANGELOG.md                        Version history (v1.0.0 → v2.0.4)
 ├── HANDOVER.md                         This file (planner code orientation)
 ├── tasks/BUSINESS-TRANSFORM-HANDOVER.md  Sister handover for the seeded SenseAi project *content* (10 projects, ~280 tasks) — for a different Claude session doing verbal progress updates with Brad
-└── CLAUDE.md                           Project rules (deploy, test, code style)
+└── AGENTS.md                           Project rules (deploy, test, code style)
 ```
 
 ---
