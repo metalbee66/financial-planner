@@ -4017,4 +4017,28 @@ test.describe('v2.4 bank-api — auto-populated balances', () => {
         await expect(page.locator('.account-card', { hasText: 'Mortgage PPR (Redraw)' })).toHaveCount(0);
         await expect(page.locator('.account-card', { hasText: 'Family Credit Card' })).toBeVisible();  // preserved
     });
+
+    test('saved data without properties gains the 3 property cards, counted in Total Assets', async ({ page }) => {
+        await page.evaluate(() => {
+            localStorage.setItem('accounts_data', JSON.stringify({
+                banking: [{ id: 'westpac', bank: 'Westpac', name: 'Brad Personal', desc: '', balance: 1000, type: 'asset' }],
+                investments: [],
+                super: [],
+            }));
+        });
+        await page.reload();
+        await page.waitForSelector('#module-host', { state: 'attached' });
+        await gotoAccounts(page);
+
+        const props = page.locator('.account-card').filter({ hasText: 'Property' });
+        await expect(props).toHaveCount(3);
+        const totalAssets = page.locator('.accounts-total', { hasText: 'Total Assets' }).locator('.accounts-total-value');
+        await expect(totalAssets).toHaveText(/^\$\s*1,000\.00$/);
+
+        // Typing a property value adds it to Total Assets.
+        const mentone = props.filter({ hasText: 'Mentone' }).locator('.account-balance-input');
+        await mentone.fill('900000');
+        await mentone.blur();
+        await expect(totalAssets).toHaveText(/^\$\s*901,000\.00$/);
+    });
 });

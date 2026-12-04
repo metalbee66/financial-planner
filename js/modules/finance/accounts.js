@@ -28,6 +28,11 @@ export const DEFAULT_ACCOUNTS = {
         { id: 'amp-brad', bank: 'AMP', name: 'Brad Superannuation', desc: '', balance: 0, type: 'asset' },
         { id: 'amp-diana', bank: 'AMP', name: 'Diana Superannuation', desc: '', balance: 0, type: 'asset' },
     ],
+    property: [
+        { id: 'property-carrum-downs', bank: 'Property', name: 'Carrum Downs (PPR)', desc: 'Primary residence — estimated market value.', balance: 0, type: 'asset' },
+        { id: 'property-cranbourne', bank: 'Property', name: 'Cranbourne', desc: 'Investment property — estimated market value.', balance: 0, type: 'asset' },
+        { id: 'property-mentone', bank: 'Property', name: 'Mentone', desc: 'Investment property — estimated market value.', balance: 0, type: 'asset' },
+    ],
 };
 
 const OLD_HSBC_IDS = ['hsbc-ppr', 'hsbc-inv'];
@@ -45,6 +50,7 @@ const ACCOUNT_RELABELS = {
 // One-time migrations on saved data. Idempotent. Other cards + sections untouched.
 // (1) Replace the retired hsbc-ppr/hsbc-inv cards with the 6 new HSBC banking cards.
 // (2) Correct the swapped anz/westpac labels (see ACCOUNT_RELABELS).
+// (3) Add the property section (house values) to data saved before it existed.
 export function migrateAccounts(data) {
     if (!data || !Array.isArray(data.banking)) return data;
 
@@ -63,7 +69,11 @@ export function migrateAccounts(data) {
         return (r && a.name === r.oldName) ? { ...a, name: r.name, desc: r.desc } : a;
     });
 
-    return { ...data, banking };
+    const property = Array.isArray(data.property)
+        ? data.property
+        : DEFAULT_ACCOUNTS.property.map(a => ({ ...a }));
+
+    return { ...data, banking, property };
 }
 
 export function loadAccounts() {
@@ -184,6 +194,7 @@ export function renderAccountsTab(accounts) {
         { key: 'banking', title: 'Banking' },
         { key: 'investments', title: 'Investments' },
         { key: 'super', title: 'Superannuation' },
+        { key: 'property', title: 'Property' },
     ];
 
     let html = '';
