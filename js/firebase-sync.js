@@ -12,7 +12,7 @@
  */
 
 import { FIREBASE_CONFIG, ALLOWED_EMAILS } from './firebase-config.js';
-import { migrateOutgoing, migrateWeekActuals, makeDefaultBudget, getYearStart, loadWeekActualsFor, DEFAULT_BANK_INBOX, sanitiseBankInbox } from './data.js';
+import { migrateOutgoing, migrateWeekActuals, makeDefaultBudget, getYearStart, loadWeekActualsFor, showPersistentNotice, DEFAULT_BANK_INBOX, sanitiseBankInbox } from './data.js';
 import { FINANCE_YEAR_KEY, budgetKey, actualsKey, ensureFinanceYear, runCutover } from './modules/finance/years.js';
 import { DEFAULT_ACCOUNTS, migrateAccounts } from './modules/finance/accounts.js';
 // v2.0.2: DEFAULT_PM import removed; firebase-sync no longer reads or writes
@@ -169,13 +169,11 @@ async function assertConnected() {
     if (snap.val() !== true) throw new Error('Firebase not connected');
 }
 
-/** Resolve once `.info/connected` is true, or after timeoutMs (the store ops then throw). */
-function whenConnected(timeoutMs) {
+/** Resolve once `.info/connected` is true. No timeout: like a once() read, it waits as long as it takes. */
+function whenConnected() {
     return new Promise(resolve => {
         const ref = firebaseDb.ref('.info/connected');
-        const done = () => { clearTimeout(timer); ref.off('value', onValue); resolve(); };
-        const onValue = snap => { if (snap.val() === true) done(); };
-        const timer = setTimeout(done, timeoutMs);
+        const onValue = snap => { if (snap.val() === true) { ref.off('value', onValue); resolve(); } };
         ref.on('value', onValue);
     });
 }
@@ -221,7 +219,7 @@ export function makeFirebaseFinanceStore() {
 /** Live cutover: once the next planner year has started, advance the year and reload into it. */
 export async function checkCutover(store) {
     const cy = state.financeYear;
-    if (cy === null || new Date() < getYearStart(cy + 1)) return;
+    if (state.financeSaveBlocked || cy === null || new Date() < getYearStart(cy + 1)) return;
     try {
         await runCutover(store, cy, new Date());
     } catch (e) {
@@ -444,17 +442,89 @@ export function setupRealtimeListeners() {
     });
 }
 
-const CONNECT_WAIT_MS = 10000;
-
 async function createDefaultBudget(store, year) {
     await store.createIfAbsent(budgetKey(year), makeDefaultBudget(year));
     return store.get(budgetKey(year));
 }
 
 /**
+ * The budget to use for `year`: the server's if it is that year's, else the local one if it was loaded for that
+ * year, else the default — so a wrong-year budget is never saved under this year's key. A budget with no `year`
+ * field (old cy26 data copied verbatim by the migration) counts as matching.
+ */
+function pickBudget(server, local, localMatches, year) {
+    const isYear = b => b && b.outgoings && (b.year === undefined || b.year === year);
+    const picked = isYear(server) ? server : (localMatches && isYear(local)) ? local : makeDefaultBudget(year);
+    picked.outgoings.forEach(migrateOutgoing);
+    return picked;
+}
+
+/** Apply the non-finance keys loaded by initialSync (on both the normal and the finance-failed path). */
+function applyOtherKeys([fbAcct, fbGl, fbEq, fbInbox, fbProjects, fbDetails]) {
+    if (fbAcct && fbAcct.banking) {
+        const migrated = migrateAccounts(fbAcct);
+        state.accountsData = migrated;
+        // migrateAccounts returns the same ref when nothing changed; a new object
+        // when it rewrote old cards. Persist the one-time upgrade back to Firebase
+        // so it's permanent and reaches other devices (idempotent thereafter).
+        if (migrated !== fbAcct) fbSave('accounts_data', migrated);
+    }
+
+    if (fbGl && typeof fbGl === 'object' && !Array.isArray(fbGl)) state.glMappings = fbGl;
+
+    // v2.0.2: pm_dlbooks load removed. Brad signed off on the cleanup;
+    // the key is deleted on next boot via maybeCleanupLegacyPMData and
+    // the migration runner gracefully handles undefined state.pmData.
+
+    if (fbEq && typeof fbEq === 'object' && !Array.isArray(fbEq)) {
+        localStorage.setItem('email_queue', JSON.stringify(fbEq));
+    }
+
+    if (fbInbox) {
+        state.bankInbox = sanitiseBankInbox(fbInbox);
+        localStorage.setItem('bank_inbox', JSON.stringify(state.bankInbox));
+    }
+
+    if (fbProjects && Array.isArray(fbProjects.items)) {
+        state.projectsData = {
+            ...fbProjects,
+            items: fbProjects.items.map(sanitiseProject).filter(Boolean),
+            tasks: Array.isArray(fbProjects.tasks) ? fbProjects.tasks.map(sanitiseTask).filter(Boolean) : [],
+            notifications: (fbProjects.notifications && typeof fbProjects.notifications === 'object' && !Array.isArray(fbProjects.notifications))
+                ? fbProjects.notifications
+                : {},
+            prefs: (fbProjects.prefs && typeof fbProjects.prefs === 'object' && !Array.isArray(fbProjects.prefs))
+                ? fbProjects.prefs
+                : {},
+            digest_pending: (fbProjects.digest_pending && typeof fbProjects.digest_pending === 'object' && !Array.isArray(fbProjects.digest_pending))
+                ? fbProjects.digest_pending
+                : {},
+            pm_dlbooks_migrated_to_projects: fbProjects.pm_dlbooks_migrated_to_projects === true,
+            business_transform_seeded: fbProjects.business_transform_seeded === true,
+            pm_dlbooks_cleaned: fbProjects.pm_dlbooks_cleaned === true,
+            business_transform_update_20260525_applied: fbProjects.business_transform_update_20260525_applied === true,
+            business_transform_extras_20260525_applied: fbProjects.business_transform_extras_20260525_applied === true,
+        };
+    }
+
+    if (fbDetails && Array.isArray(fbDetails.sections)) {
+        state.detailsData = sanitiseDetails(fbDetails);
+        localStorage.setItem('details', JSON.stringify(state.detailsData));
+    } else {
+        // Existing household, first boot after the Details module shipped:
+        // seed the defaults so the other device sees the same sections.
+        state.detailsData = sanitiseDetails(null);
+        fbSave('details', state.detailsData);
+    }
+}
+
+const FINANCE_LOAD_FAILED_MSG = "Finance couldn't load from the server — finance changes won't be saved. Reload to retry.";
+
+/**
  * Initial sync: settle the finance year (migration + cutover), then load from Firebase,
  * or push defaults when this is a brand-new household (`fresh`).
- * If the finance year step fails, nothing is written: the app keeps the local state.
+ * If the finance year step fails, the other keys still load, but finance is read-only for the session
+ * (saves refused, a persistent notice shown) and no finance key is written.
  */
 export async function initialSync() {
     console.log('Starting initial sync...');
@@ -466,11 +536,14 @@ export async function initialSync() {
     ].map(fbLoad));
 
     const fbStore = makeFirebaseFinanceStore();
+    const localYear = state.financeYear;
     let year, fresh, fbCY, fbNY, fbWA;
     try {
-        await whenConnected(CONNECT_WAIT_MS);
+        await whenConnected();
         ({ year, fresh } = await ensureFinanceYear(fbStore, new Date()));
         year = await runCutover(fbStore, year, new Date());
+        // Attach before reading, so the skipped first event is the read itself and no change slips between.
+        setupFinanceListeners(year);
         [fbCY, fbNY, fbWA] = await Promise.all(
             [budgetKey(year), budgetKey(year + 1), actualsKey(year)].map(k => fbStore.get(k)));
         if (!fresh) {
@@ -479,81 +552,26 @@ export async function initialSync() {
             if (fbNY === null) fbNY = await createDefaultBudget(fbStore, year + 1);
         }
     } catch (e) {
-        console.error('Finance year setup failed; showing local data, no writes this sync:', e);
+        console.error('Finance year setup failed; finance is read-only this session:', e);
+        state.financeSaveBlocked = true;
+        showPersistentNotice(FINANCE_LOAD_FAILED_MSG);
+        applyOtherKeys(await othersLoaded);
         return;
     }
-    const [fbAcct, fbGl, fbEq, fbInbox, fbProjects, fbDetails] = await othersLoaded;
+    const others = await othersLoaded;
     state.financeYear = year;
+    localStorage.setItem(FINANCE_YEAR_KEY, JSON.stringify({ current: year }));
 
     if (!fresh) {
-        if (fbCY && fbCY.outgoings) {
-            state.budgetCY = fbCY;
-            state.budgetCY.outgoings.forEach(migrateOutgoing);
-        }
-
-        if (fbNY && fbNY.outgoings) {
-            state.budgetNY = fbNY;
-            state.budgetNY.outgoings.forEach(migrateOutgoing);
-        }
-
+        state.budgetCY = pickBudget(fbCY, state.budgetCY, localYear === year, year);
+        state.budgetNY = pickBudget(fbNY, state.budgetNY, localYear === year, year + 1);
         state.weekActuals = fbWA ? migrateWeekActuals(fbWA) : loadWeekActualsFor(year);
+        // Mirror what came from the server, so the next local pre-render isn't stale.
+        if (state.budgetCY === fbCY) localStorage.setItem(budgetKey(year), JSON.stringify(fbCY));
+        if (state.budgetNY === fbNY) localStorage.setItem(budgetKey(year + 1), JSON.stringify(fbNY));
+        if (fbWA) localStorage.setItem(actualsKey(year), JSON.stringify(fbWA));
 
-        if (fbAcct && fbAcct.banking) {
-            const migrated = migrateAccounts(fbAcct);
-            state.accountsData = migrated;
-            // migrateAccounts returns the same ref when nothing changed; a new object
-            // when it rewrote old cards. Persist the one-time upgrade back to Firebase
-            // so it's permanent and reaches other devices (idempotent thereafter).
-            if (migrated !== fbAcct) fbSave('accounts_data', migrated);
-        }
-
-        if (fbGl && typeof fbGl === 'object' && !Array.isArray(fbGl)) state.glMappings = fbGl;
-
-        // v2.0.2: pm_dlbooks load removed. Brad signed off on the cleanup;
-        // the key is deleted on next boot via maybeCleanupLegacyPMData and
-        // the migration runner gracefully handles undefined state.pmData.
-
-        if (fbEq && typeof fbEq === 'object' && !Array.isArray(fbEq)) {
-            localStorage.setItem('email_queue', JSON.stringify(fbEq));
-        }
-
-        if (fbInbox) {
-            state.bankInbox = sanitiseBankInbox(fbInbox);
-            localStorage.setItem('bank_inbox', JSON.stringify(state.bankInbox));
-        }
-
-        if (fbProjects && Array.isArray(fbProjects.items)) {
-            state.projectsData = {
-                ...fbProjects,
-                items: fbProjects.items.map(sanitiseProject).filter(Boolean),
-                tasks: Array.isArray(fbProjects.tasks) ? fbProjects.tasks.map(sanitiseTask).filter(Boolean) : [],
-                notifications: (fbProjects.notifications && typeof fbProjects.notifications === 'object' && !Array.isArray(fbProjects.notifications))
-                    ? fbProjects.notifications
-                    : {},
-                prefs: (fbProjects.prefs && typeof fbProjects.prefs === 'object' && !Array.isArray(fbProjects.prefs))
-                    ? fbProjects.prefs
-                    : {},
-                digest_pending: (fbProjects.digest_pending && typeof fbProjects.digest_pending === 'object' && !Array.isArray(fbProjects.digest_pending))
-                    ? fbProjects.digest_pending
-                    : {},
-                pm_dlbooks_migrated_to_projects: fbProjects.pm_dlbooks_migrated_to_projects === true,
-                business_transform_seeded: fbProjects.business_transform_seeded === true,
-                pm_dlbooks_cleaned: fbProjects.pm_dlbooks_cleaned === true,
-                business_transform_update_20260525_applied: fbProjects.business_transform_update_20260525_applied === true,
-                business_transform_extras_20260525_applied: fbProjects.business_transform_extras_20260525_applied === true,
-            };
-        }
-
-        if (fbDetails && Array.isArray(fbDetails.sections)) {
-            state.detailsData = sanitiseDetails(fbDetails);
-            localStorage.setItem('details', JSON.stringify(state.detailsData));
-        } else {
-            // Existing household, first boot after the Details module shipped:
-            // seed the defaults so the other device sees the same sections.
-            state.detailsData = sanitiseDetails(null);
-            fbSave('details', state.detailsData);
-        }
-
+        applyOtherKeys(others);
         console.log('Data loaded from Firebase.');
     } else {
         // Brand-new household (ensureFinanceYear said fresh) — push defaults
@@ -593,6 +611,4 @@ export async function initialSync() {
         fbSave('details', state.detailsData);
         console.log('Default data pushed to Firebase.');
     }
-
-    setupFinanceListeners(year);
 }

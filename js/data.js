@@ -351,6 +351,10 @@ export function loadWeekActuals() {
 /** Save a budget. Only CY and NY are writable; archived years are read-only. */
 export function saveBudget(year, data) {
     const cy = state.financeYear;
+    if (state.financeSaveBlocked) {
+        console.error(`saveBudget: refused year ${year} (finance didn't load from the server this session)`);
+        return false;
+    }
     if (year !== cy && year !== cy + 1) {
         console.error(`saveBudget: refused year ${year} (CY is ${cy})`);
         return false;
@@ -362,6 +366,10 @@ export function saveBudget(year, data) {
 }
 /** Save week actuals. NY has no actuals; years before FIRST_FINANCE_YEAR don't exist. */
 export function saveWeekActualsFor(year, data) {
+    if (state.financeSaveBlocked) {
+        console.error(`saveWeekActualsFor: refused year ${year} (finance didn't load from the server this session)`);
+        return false;
+    }
     if (!(year >= FIRST_FINANCE_YEAR && year <= state.financeYear)) {
         console.error(`saveWeekActualsFor: refused year ${year} (CY is ${state.financeYear})`);
         return false;
@@ -373,6 +381,19 @@ export function saveWeekActualsFor(year, data) {
 export function saveBudgetCY(data) { saveBudget(state.financeYear, data); }
 export function saveBudgetNY(data) { saveBudget(state.financeYear + 1, data); }
 export function saveWeekActuals(data) { saveWeekActualsFor(state.financeYear, data); }
+
+/** A message that stays on screen (unlike showToast) until the page reloads. */
+export function showPersistentNotice(msg) {
+    let el = document.getElementById('persistent-notice');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'persistent-notice';
+        el.className = 'persistent-notice';
+        el.setAttribute('role', 'alert');
+        document.getElementById('module-host').before(el);
+    }
+    el.textContent = msg;
+}
 
 export function showToast(msg) {
     const t = document.getElementById('toast');

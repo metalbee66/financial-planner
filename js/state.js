@@ -13,6 +13,8 @@
 export const state = {
     // Current finance year (CY); NY is financeYear + 1. Set at boot from `finance_year`.
     financeYear: null,
+    // True when Firebase sync couldn't settle the finance year: finance saves are refused for the session.
+    financeSaveBlocked: false,
     budgetCY: null,
     budgetNY: null,
     weekActuals: {},
