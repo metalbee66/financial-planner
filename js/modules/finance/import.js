@@ -743,7 +743,7 @@ export function groupByYearLineAndWeek(transactions) {
  */
 export function applyToPlanner(transactions, actualsByYear, cy) {
     const usable = y => y >= FIRST_FINANCE_YEAR && y <= cy && !!actualsByYear[y];
-    const assigned = tx => !tx.isDuplicate && tx.glLine && tx.glLine !== '-- Ignore --';
+    const assigned = isAssignedTx;
     const inScope = transactions.filter(tx => usable(plannerYearOf(tx.date)));
     const groups = groupByYearLineAndWeek(inScope);
 
@@ -774,10 +774,44 @@ export function applyToPlanner(transactions, actualsByYear, cy) {
 
     const appliedTxs = inScope.filter(assigned);
     const applied = appliedTxs.filter(tx => tx.glLine !== '-- Other --').length;
-    const skipped = transactions.filter(tx => assigned(tx) && !usable(plannerYearOf(tx.date))).length;
+    const skippedByYear = {};
+    transactions.forEach(tx => {
+        const y = plannerYearOf(tx.date);
+        if (assigned(tx) && !usable(y)) skippedByYear[y] = (skippedByYear[y] || 0) + 1;
+    });
+    const skipped = Object.values(skippedByYear).reduce((a, b) => a + b, 0);
 
-    return { actualsByYear, applied, skipped, appliedTxs };
+    return { actualsByYear, applied, skipped, skippedByYear, appliedTxs };
 }
+
+/** Assigned for import: has a line, not a duplicate, not '-- Ignore --' ('-- Other --' counts: it is hashed). */
+export function isAssignedTx(tx) {
+    return !!(!tx.isDuplicate && tx.glLine && tx.glLine !== '-- Ignore --');
+}
+
+/** Archived planner years (in FIRST_FINANCE_YEAR..cy, not cy) that the assigned transactions need loaded. */
+export function archivedYearsToLoad(transactions, cy) {
+    const years = new Set();
+    transactions.filter(isAssignedTx).forEach(tx => {
+        const y = plannerYearOf(tx.date);
+        if (y !== cy && y >= FIRST_FINANCE_YEAR && y < cy) years.add(y);
+    });
+    return [...years].sort((a, b) => a - b);
+}
+
+/** Toast copy for an import. skippedByYear counts include years that failed to load. */
+export function importToastMessage({ skippedByYear = {}, failedLoadYears = [], failedSaveYears = [], cy }) {
+    let msg = 'Applied to planner';
+    const outside = Object.entries(skippedByYear)
+        .filter(([y]) => !failedLoadYears.includes(Number(y)))
+        .reduce((a, [, n]) => a + n, 0);
+    if (outside > 0) msg += ` — ${outside} transactions outside ${FIRST_FINANCE_YEAR}–${cy} not applied`;
+    if (failedLoadYears.length) msg += ` — couldn't load ${failedLoadYears.join(', ')}, its transactions were not applied`;
+    failedSaveYears.forEach(y => { msg += ` — ${y} couldn't be saved, its transactions were not applied`; });
+    return msg;
+}
+
+let applyInFlight = false;
 
 // ── Editing wiring (moved from app.js during module-shell refactor) ──
 
@@ -938,39 +972,44 @@ export function setupImport() {
             if (unassigned.length > 0) {
                 if (!confirm(`${unassigned.length} transactions are still unassigned. Apply assigned ones anyway?`)) return;
             }
-            const cy = state.financeYear;
-            const txs = state.importedTransactions;
-            const actualsByYear = { [cy]: state.weekActuals };
-            const failedYears = [];
-            for (const y of Object.keys(groupByYearLineAndWeek(txs)).map(Number)) {
-                if (y === cy || y < FIRST_FINANCE_YEAR || y > cy) continue;
-                try {
-                    actualsByYear[y] = (await loadYear(y)).actuals;
-                } catch (err) {
-                    console.error('Import: could not load year', y, err);
-                    failedYears.push(y);
+            if (applyInFlight) return;
+            applyInFlight = true;
+            try {
+                const cy = state.financeYear;
+                const txs = state.importedTransactions;
+                // Apply onto a copy of CY so a refused save leaves state untouched.
+                const cyCopy = JSON.parse(JSON.stringify(state.weekActuals));
+                const actualsByYear = { [cy]: cyCopy };
+                const failedLoadYears = [];
+                for (const y of archivedYearsToLoad(txs, cy)) {
+                    try {
+                        actualsByYear[y] = (await loadYear(y)).actuals;
+                    } catch (err) {
+                        console.error('Import: could not load year', y, err);
+                        failedLoadYears.push(y);
+                    }
                 }
+                const res = applyToPlanner(txs, actualsByYear, cy);
+                // Save only touched years; hash only transactions whose year saved.
+                const touched = new Set(res.appliedTxs.map(tx => plannerYearOf(tx.date)));
+                const savedYears = new Set();
+                const failedSaveYears = [];
+                [...touched].sort((a, b) => a - b).forEach(y => {
+                    if (saveWeekActualsFor(y, actualsByYear[y])) savedYears.add(y);
+                    else failedSaveYears.push(y);
+                });
+                if (savedYears.has(cy)) state.weekActuals = cyCopy;
+                const newHashes = new Set(state.storedTransactionHashes);
+                res.appliedTxs.forEach(tx => {
+                    if (savedYears.has(plannerYearOf(tx.date))) newHashes.add(txHash(tx));
+                });
+                saveStoredHashes(newHashes);
+                // Applied rows now have their txHash stored → drop out of the inbox count.
+                renderBankInboxCard();
+                showToast(importToastMessage({ skippedByYear: res.skippedByYear, failedLoadYears, failedSaveYears, cy }));
+            } finally {
+                applyInFlight = false;
             }
-            const res = applyToPlanner(txs, actualsByYear, cy);
-            // Hash only transactions whose year's actuals saved successfully.
-            const savedYears = new Set();
-            for (const y of Object.keys(actualsByYear).map(Number)) {
-                if (saveWeekActualsFor(y, actualsByYear[y])) savedYears.add(y);
-            }
-            const newHashes = new Set(state.storedTransactionHashes);
-            res.appliedTxs.forEach(tx => {
-                if (savedYears.has(plannerYearOf(tx.date))) newHashes.add(txHash(tx));
-            });
-            saveStoredHashes(newHashes);
-            // Applied rows now have their txHash stored → drop out of the inbox count.
-            renderBankInboxCard();
-            let msg = 'Applied to planner';
-            const failedCount = txs.filter(tx => !tx.isDuplicate && tx.glLine && tx.glLine !== '-- Ignore --' &&
-                failedYears.includes(plannerYearOf(tx.date))).length;
-            const outside = res.skipped - failedCount;
-            if (outside > 0) msg += ` — ${outside} transactions outside ${FIRST_FINANCE_YEAR}–${cy} not applied`;
-            if (failedYears.length) msg += ` — couldn't load ${failedYears.join(', ')}, its transactions were not applied`;
-            showToast(msg);
         }
     });
 }

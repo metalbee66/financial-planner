@@ -17,7 +17,7 @@ import {
     isValidBalanceRecord,
 } from './data.js';
 
-import { parseHsbcCsv, parseAmpCsv, classifyAutoCategory, normalizeDetails, groupByYearLineAndWeek, applyToPlanner } from './modules/finance/import.js';
+import { parseHsbcCsv, parseAmpCsv, classifyAutoCategory, normalizeDetails, groupByYearLineAndWeek, applyToPlanner, archivedYearsToLoad, importToastMessage } from './modules/finance/import.js';
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -430,6 +430,53 @@ test('applyToPlanner: year missing from actualsByYear (load failed) is skipped, 
     const r = applyToPlanner([ptx(2027, 1, 2), ptx(2027, 1, 4)], { 2027: {} }, 2027);
     eq(r.applied, 1); eq(r.skipped, 1); eq(r.appliedTxs.length, 1);
     falsy(2026 in r.actualsByYear, 'no 2026 actuals');
+});
+
+test('archivedYearsToLoad: an Other-only archived year is loaded; applyToPlanner puts it in appliedTxs, not applied', () => {
+    const o = ptx(2026, 3, 3, { glLine: '-- Other --' });
+    eq(archivedYearsToLoad([o], 2027), [2026]);
+    const r = applyToPlanner([o], { 2026: {}, 2027: {} }, 2027);
+    eq(r.appliedTxs.length, 1); eq(r.applied, 0); eq(r.skipped, 0);
+});
+
+test('archivedYearsToLoad: excludes cy, out-of-range, ignore, duplicate, unassigned', () => {
+    const txs = [ptx(2027, 1, 5), ptx(2028, 1, 5), ptx(2025, 6, 1), ptx(2026, 3, 3, { glLine: '-- Ignore --' }),
+        ptx(2026, 3, 3, { isDuplicate: true }), ptx(2026, 3, 3, { glLine: '' })];
+    eq(archivedYearsToLoad(txs, 2027), []);
+});
+
+test('applyToPlanner: merges into an existing item (actual replaced, status adjusted)', () => {
+    const wa = { 0: { items: { Power: { actual: 999, status: 'planned', comment: 'old' } }, contributions: {} } };
+    const r = applyToPlanner([ptx(2026, 1, 5)], { 2026: wa }, 2026);
+    const it = r.actualsByYear[2026][0].items.Power;
+    eq(it.actual, 50); eq(it.status, 'adjusted');
+});
+
+test('applyToPlanner: refund subtracts', () => {
+    const r = applyToPlanner([ptx(2026, 1, 5), ptx(2026, 1, 6, { amount: 20, isRefund: true })], { 2026: {} }, 2026);
+    eq(r.actualsByYear[2026][0].items.Power.actual, 30);
+});
+
+test('applyToPlanner: ignore / duplicate / unassigned are neither applied nor skipped', () => {
+    const txs = [ptx(2026, 1, 5, { glLine: '-- Ignore --' }), ptx(2026, 1, 5, { isDuplicate: true }), ptx(2026, 1, 5, { glLine: '' }),
+        ptx(2027, 1, 5, { glLine: '-- Ignore --' })];
+    const r = applyToPlanner(txs, { 2026: {} }, 2026);
+    eq(r.applied, 0); eq(r.skipped, 0); eq(r.appliedTxs.length, 0); eq(r.skippedByYear, {});
+});
+
+test('applyToPlanner: skippedByYear breaks skips down per year', () => {
+    const r = applyToPlanner([ptx(2027, 1, 5), ptx(2027, 2, 5), ptx(2025, 6, 1)], { 2026: {} }, 2026);
+    eq(r.skippedByYear, { 2027: 2, 2025: 1 });
+});
+
+test('importToastMessage: copy', () => {
+    eq(importToastMessage({ cy: 2026 }), 'Applied to planner');
+    eq(importToastMessage({ cy: 2026, skippedByYear: { 2027: 2, 2025: 1 } }),
+        'Applied to planner — 3 transactions outside 2026–2026 not applied');
+    eq(importToastMessage({ cy: 2027, skippedByYear: { 2026: 4 }, failedLoadYears: [2026] }),
+        "Applied to planner — couldn't load 2026, its transactions were not applied");
+    eq(importToastMessage({ cy: 2027, failedSaveYears: [2026, 2027] }),
+        "Applied to planner — 2026 couldn't be saved, its transactions were not applied — 2027 couldn't be saved, its transactions were not applied");
 });
 
 // ── Runner ──
