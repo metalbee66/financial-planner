@@ -71,30 +71,20 @@ export function periodToWeekly(amount, cycle) {
     }
 }
 
-// ── Currency formatting (accounting style, monospace-padded) ──
-// Pad numbers to fixed width so $ and digits align in any cell width.
-// Uses   (non-breaking space) so HTML won't collapse them.
-
-export const NBSP = '\u00A0';
-export const NUM_WIDTH = 12; // enough for "999,999.99" with commas
+// ── Currency formatting (right-aligned in tables; tabular figures line up) ──
 
 export function fmtNum(n) {
     if (n === 0) return '-';
     return Math.abs(n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function padNum(s) {
-    while (s.length < NUM_WIDTH) s = NBSP + s;
-    return s;
-}
-
 export function fmt(n) {
-    return '$' + padNum(fmtNum(n));
+    return '$' + fmtNum(n);
 }
 
 export function fmtSigned(n) {
-    if (n < 0) return '-$' + padNum(fmtNum(n));
-    return NBSP + '$' + padNum(fmtNum(n));
+    if (n < 0) return '-$' + fmtNum(n);
+    return '$' + fmtNum(n);
 }
 
 /** For input values — no padding, just clean display */

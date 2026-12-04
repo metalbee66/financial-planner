@@ -344,9 +344,8 @@ export function renderWeek(budgetData, weekActuals) {
 function buildSection(title, type, allItems, weekIdx, wa, weekActuals) {
     const card = document.createElement('div');
     card.className = 'section-card';
-    const bg = type === 'primary' ? 'rgba(0,176,240,0.12)' : 'rgba(112,48,160,0.12)';
-    const color = type === 'primary' ? 'var(--accent)' : 'var(--purple)';
-    card.innerHTML = `<h3 class="section-header" style="background:${bg};color:${color};">${title}</h3>`;
+    const tone = type === 'primary' ? 'var(--accent)' : 'var(--purple)';
+    card.innerHTML = `<h3 class="section-header" style="--section-tone:${tone};">${title}</h3>`;
 
     const table = document.createElement('table');
     table.className = 'planner-week-table';
@@ -497,7 +496,7 @@ function chargesPanelHtml(itemName, weekIdx, charges, type, isDue) {
 function buildContribSection(allContribs, weekIdx, wa, weekActuals) {
     const card = document.createElement('div');
     card.className = 'section-card';
-    card.innerHTML = `<h3 class="section-header" style="background:rgba(0,200,83,0.12);color:var(--green);">Contributions</h3>`;
+    card.innerHTML = `<h3 class="section-header income-header">Contributions</h3>`;
 
     const table = document.createElement('table');
     table.className = 'planner-week-table';

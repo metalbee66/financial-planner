@@ -1,26 +1,38 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+/* Theme 2026-12 "ledger lamp": quiet slate surfaces, one brass accent for
+   "you are here" + primary actions; green / red / amber carry money + status
+   meaning only. Every colour in this file derives from these tokens. */
 :root {
-    --bg: #1a1a2e;
-    --surface: #16213e;
-    --surface2: #0f3460;
-    --accent: #00b0f0;
-    --purple: #7030a0;
-    --green: #00c853;
-    --red: #ff5252;
-    --orange: #ff9800;
-    --text: #e0e0e0;
-    --text-dim: #8892a0;
-    --border: #2a3a5e;
-    --mono: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
+    --bg: #12171d;
+    --surface: #192028;
+    --surface2: #222b35;
+    --surface-raised: #1d252e;
+    --border: #2d3743;
+    --text: #e8eaed;
+    --text-dim: #95a1ae;
+    --accent: #d4a44c;          /* brass */
+    --accent-ink: #1c1407;      /* text on brass / green fills */
+    --purple: #a993dc;
+    --green: #5ccb8e;
+    --red: #ef7070;
+    --orange: #e98f5a;
+    --info: #8db3d9;            /* informational tags (auto, charges) */
+    --sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+    --serif: 'Fraunces', Georgia, serif;
 }
 
 body {
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-family: var(--sans);
+    font-variant-numeric: tabular-nums;
     background: var(--bg);
     color: var(--text);
     min-height: 100vh;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
 }
+button, input, select, textarea { font-family: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Dropdown options inherit OS defaults on most browsers, which renders as
    dark-on-light against the app's dark theme and looks washed out. Forcing
@@ -33,69 +45,76 @@ select option { background-color: var(--surface); color: var(--text); }
 /* ── Header / Top-level Module Nav ── */
 
 header {
-    background: var(--surface);
-    border-bottom: 2px solid var(--accent);
-    padding: 10px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    min-height: 56px;
     display: flex;
     align-items: center;
-    gap: 24px;
+    gap: 32px;
     position: sticky;
     top: 0;
     z-index: 100;
 }
-header h1 { font-size: 1.2rem; color: var(--accent); white-space: nowrap; }
+header h1 {
+    font-family: var(--serif);
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    letter-spacing: -0.01em;
+}
 nav { display: flex; gap: 4px; flex-wrap: wrap; }
 
-/* Top-level module nav (Finance | PM Legacy | future modules) */
-#top-nav { gap: 6px; }
+/* Top-level module nav (Finance | Projects | Details): text tabs sitting on
+   the header's bottom edge; the active one gets a brass underline. */
+#top-nav { gap: 4px; align-self: stretch; }
 .top-nav-btn {
     background: transparent;
-    border: 1px solid var(--border);
+    border: none;
+    border-bottom: 2px solid transparent;
     color: var(--text-dim);
-    padding: 8px 18px;
+    padding: 0 14px;
     cursor: pointer;
-    border-radius: 6px;
-    font-size: 0.88rem;
+    font-size: 0.95rem;
     font-weight: 500;
-    transition: all 0.15s;
+    transition: color 0.15s, border-color 0.15s;
 }
-.top-nav-btn:hover { color: var(--text); background: var(--surface2); }
+.top-nav-btn:hover { color: var(--text); }
 .top-nav-btn.active {
-    background: var(--accent);
-    color: #001a2a;
-    border-color: var(--accent);
+    color: var(--text);
+    border-bottom-color: var(--accent);
 }
 
-/* Sub-nav (sub-tabs inside a module) */
+/* Sub-nav (sub-tabs inside a module). Same underline-tab look as the
+   Projects sub-tabs and project view tabs (see theme block at the end). */
 .sub-nav {
     display: flex;
     gap: 4px;
     flex-wrap: wrap;
-    padding: 10px 20px 0;
+    padding: 0 24px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
 }
 
-/* Reuse tab-btn styling for sub-tab buttons */
 .tab-btn,
 .sub-tab-btn {
     background: transparent;
-    border: 1px solid var(--border);
+    border: none;
+    border-bottom: 2px solid transparent;
     color: var(--text-dim);
-    padding: 7px 16px;
+    padding: 11px 12px 9px;
     cursor: pointer;
-    border-radius: 6px 6px 0 0;
-    font-size: 0.82rem;
-    transition: all 0.15s;
+    font-size: 0.86rem;
+    font-weight: 500;
+    transition: color 0.15s, border-color 0.15s;
 }
 .tab-btn:hover,
-.sub-tab-btn:hover { color: var(--text); background: var(--surface2); }
+.sub-tab-btn:hover { color: var(--text); }
 .tab-btn.active,
 .sub-tab-btn.active {
-    background: var(--surface2);
-    color: var(--accent);
-    border-color: var(--accent);
-    border-bottom-color: var(--surface2);
+    color: var(--text);
+    border-bottom-color: var(--accent);
 }
 
 main { padding: 16px; max-width: 100%; }
@@ -128,18 +147,25 @@ main { padding: 16px; max-width: 100%; }
     border: 1px solid var(--border);
 }
 
+/* Section headers are plain titles; the section's meaning (income, outgoings…)
+   is a coloured rule on the left, set via --section-tone. */
 .section-header {
-    padding: 9px 14px;
-    font-size: 0.95rem;
+    --section-tone: var(--border);
+    padding: 12px 16px 12px 14px;
+    font-size: 1rem;
     font-weight: 600;
+    color: var(--text);
+    background: transparent;
+    border-left: 3px solid var(--section-tone);
+    border-bottom: 1px solid var(--border);
 }
 
-.income-header { background: #0a4020; color: var(--green); }
-.bonus-header { background: #3a3000; color: var(--orange); }
-.outgoing-header { background: #400a0a; color: var(--red); }
-.split-header { background: #1a0a40; color: #b388ff; }
-.residual-header { background: #0a2040; color: var(--accent); }
-.accounts-header { background: #1a2a1a; color: var(--accent); }
+.income-header { --section-tone: var(--green); }
+.bonus-header { --section-tone: var(--orange); }
+.outgoing-header { --section-tone: var(--red); }
+.split-header { --section-tone: var(--purple); }
+.residual-header { --section-tone: var(--accent); }
+.accounts-header { --section-tone: var(--accent); }
 
 .budget-table { width: 100%; border-collapse: collapse; }
 .budget-table td:first-child { min-width: 180px; }
@@ -150,11 +176,10 @@ main { padding: 16px; max-width: 100%; }
    keeps its auto layout (2 cols, different shape). */
 .budget-table[data-money] {
     table-layout: fixed;
-    width: max-content;
-    max-width: 100%;
+    width: 100%;
 }
 .budget-table[data-money] th:nth-child(1),
-.budget-table[data-money] td:nth-child(1) { width: 220px; min-width: 220px; }
+.budget-table[data-money] td:nth-child(1) { width: auto; min-width: 220px; }
 .budget-table[data-money] th:nth-child(2),
 .budget-table[data-money] td:nth-child(2),
 .budget-table[data-money] th:nth-child(3),
@@ -169,10 +194,11 @@ main { padding: 16px; max-width: 100%; }
 .budget-table[data-money] td:nth-child(7) { width: 130px; }
 
 .budget-table th {
-    background: var(--surface2);
-    padding: 6px 8px;
+    background: transparent;
+    padding: 8px 12px;
     text-align: right;
     font-size: 0.75rem;
+    font-weight: 500;
     color: var(--text-dim);
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
@@ -180,24 +206,23 @@ main { padding: 16px; max-width: 100%; }
 .budget-table th:first-child { text-align: left; }
 
 .budget-table td {
-    padding: 4px 8px;
+    padding: 7px 12px;
     text-align: right;
-    font-size: 0.8rem;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
-    white-space: pre;
-    font-family: var(--mono);
+    font-size: 0.86rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 .budget-table td:first-child {
     text-align: left;
     color: var(--text);
     font-weight: 500;
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    white-space: normal;
 }
-.budget-table tbody tr:hover { background: rgba(0,176,240,0.04); }
+.budget-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .budget-table tbody tr:hover .currency-input {
     border-color: var(--border);
-    background: rgba(0,176,240,0.06);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 .total-row { background: var(--surface2) !important; font-weight: 700; }
@@ -219,9 +244,10 @@ main { padding: 16px; max-width: 100%; }
 }
 .add-item-btn:hover { border-color: var(--accent); color: var(--accent); }
 .total-row td {
-    border-top: 2px solid var(--accent);
-    padding: 8px 8px;
-    font-size: 0.82rem;
+    border-top: 1px solid var(--text-dim);
+    border-bottom: none;
+    padding: 10px 12px;
+    font-size: 0.88rem;
 }
 
 /* Currency inputs in tables */
@@ -232,13 +258,13 @@ main { padding: 16px; max-width: 100%; }
     text-align: right;
     padding: 2px 4px;
     width: 100%;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: inherit;
     border-radius: 3px;
     font-variant-numeric: tabular-nums;
 }
 .currency-input:hover { border-color: var(--border); }
-.currency-input:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.08); }
+.currency-input:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 .editable {
     background: transparent;
@@ -252,7 +278,7 @@ main { padding: 16px; max-width: 100%; }
 select.editable { width: 100px; cursor: pointer; }
 .date-input, input[type="date"].editable { width: 110px; text-align: right; font-size: 0.76rem; }
 .editable:hover { border-color: var(--border); }
-.editable:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.08); }
+.editable:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 /* ── Details module (per-person reference sheet) ── */
 
@@ -310,12 +336,10 @@ select.editable { width: 100px; cursor: pointer; }
     flex-direction: column;
     gap: 6px;
 }
-.account-card:hover { border-color: rgba(0,176,240,0.3); }
+.account-card:hover { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
 
 .account-bank {
     font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
     color: var(--text-dim);
     font-weight: 600;
 }
@@ -330,7 +354,7 @@ select.editable { width: 100px; cursor: pointer; }
     line-height: 1.3;
 }
 .account-balance {
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 1.1rem;
     font-weight: 700;
     margin-top: 4px;
@@ -340,7 +364,7 @@ select.editable { width: 100px; cursor: pointer; }
     background: transparent;
     border: 1px solid transparent;
     color: inherit;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 1.1rem;
     font-weight: 700;
     text-align: left;
@@ -350,36 +374,30 @@ select.editable { width: 100px; cursor: pointer; }
     font-variant-numeric: tabular-nums;
 }
 .account-balance-input:hover { border-color: var(--border); }
-.account-balance-input:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.08); }
+.account-balance-input:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 /* v2.4 — auto-populated (scraped) balances */
 .account-auto-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .account-auto-tag {
     font-size: 0.62rem;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
     font-weight: 700;
     color: var(--accent);
-    background: rgba(0,176,240,0.12);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
     border-radius: 3px;
     padding: 1px 6px;
 }
 .account-stale-tag {
     font-size: 0.62rem;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
     font-weight: 700;
     color: var(--orange);
-    background: rgba(255,152,0,0.12);
+    background: color-mix(in srgb, var(--orange) 12%, transparent);
     border-radius: 3px;
     padding: 1px 6px;
 }
-.account-card-auto { border-style: dashed; border-color: rgba(0,176,240,0.3); }
+.account-card-auto { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
 
 .accounts-section-title {
     font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 1px;
     color: var(--text-dim);
     padding: 16px 0 6px;
     border-bottom: 1px solid var(--border);
@@ -405,7 +423,7 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .accounts-total-label { font-size: 0.9rem; }
 .accounts-total-value {
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 1.2rem;
     font-variant-numeric: tabular-nums;
 }
@@ -431,20 +449,20 @@ select.editable { width: 100px; cursor: pointer; }
     transition: transform 0.1s;
 }
 .strip-cell:hover { transform: scaleY(1.4); }
-.strip-pending { background: #555; }
-.strip-empty { background: #333; }
+.strip-pending { background: color-mix(in srgb, var(--text-dim) 35%, var(--surface2)); }
+.strip-empty { background: var(--surface2); }
 .strip-confirmed { background: var(--green); }
 .strip-variance { background: var(--orange); }
 .strip-active { outline: 2px solid var(--accent); outline-offset: 1px; }
-.strip-current { border-bottom: 3px solid #fff; }
+.strip-current { border-bottom: 3px solid var(--text); }
 
 .current-week-badge {
-    display: inline-block; background: var(--accent); color: #000;
+    display: inline-block; background: var(--accent); color: var(--accent-ink);
     font-size: 0.6rem; font-weight: 700; padding: 1px 6px;
     border-radius: 3px; margin-left: 4px; vertical-align: middle;
 }
 .past-week-badge {
-    display: inline-block; background: var(--text-dim); color: #000;
+    display: inline-block; background: var(--text-dim); color: var(--accent-ink);
     font-size: 0.6rem; font-weight: 700; padding: 1px 6px;
     border-radius: 3px; margin-left: 4px; vertical-align: middle;
 }
@@ -465,7 +483,7 @@ select.editable { width: 100px; cursor: pointer; }
     display: flex; align-items: center; justify-content: center;
     transition: background 0.15s;
 }
-.week-nav-btn:hover { background: var(--accent); color: #000; }
+.week-nav-btn:hover { background: var(--accent); color: var(--accent-ink); }
 .week-nav-title { flex: 1; }
 #week-select {
     width: 100%; background: var(--surface2);
@@ -485,17 +503,17 @@ select.editable { width: 100px; cursor: pointer; }
     border-radius: 8px; padding: 10px 14px;
     display: flex; flex-direction: column; gap: 2px;
 }
-.summary-label { font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
-.summary-value { font-size: 1.05rem; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.summary-label { font-size: 0.72rem; color: var(--text-dim); }
+.summary-value { font-size: 1.05rem; font-weight: 700; font-family: var(--sans); font-variant-numeric: tabular-nums; }
 
 .acct-balance-input {
     background: transparent; border: 1px solid transparent;
-    color: var(--accent); font-family: var(--mono);
+    color: var(--accent); font-family: var(--sans);
     font-size: 1.05rem; font-weight: 700; text-align: right;
     width: 100%; padding: 2px 4px; border-radius: 3px;
 }
 .acct-balance-input:hover { border-color: var(--border); }
-.acct-balance-input:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.08); }
+.acct-balance-input:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 /* Planner week tables. Wrapped in .table-scroll so the 8-col layout can
    scroll horizontally on narrow viewports without breaking the rounded
@@ -506,7 +524,7 @@ select.editable { width: 100px; cursor: pointer; }
 /* Planner charges (expandable per-row detail) */
 .charges-badge {
     display: inline-block;
-    background: rgba(0,176,240,0.15);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
     color: var(--accent);
     font-size: 0.6rem;
     font-weight: 600;
@@ -514,12 +532,12 @@ select.editable { width: 100px; cursor: pointer; }
     border-radius: 3px;
     margin-left: 6px;
     vertical-align: middle;
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--sans);
 }
 .actual-derived {
     display: inline-block;
     color: var(--text);
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-variant-numeric: tabular-nums;
     padding: 2px 4px;
 }
@@ -532,7 +550,7 @@ select.editable { width: 100px; cursor: pointer; }
     display: flex;
     flex-direction: column;
     gap: 10px;
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--sans);
 }
 .charges-empty {
     color: var(--text-dim);
@@ -548,8 +566,6 @@ select.editable { width: 100px; cursor: pointer; }
     text-align: left;
     color: var(--text-dim);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
     font-size: 0.68rem;
     padding: 4px 6px;
     border-bottom: 1px solid var(--border);
@@ -557,12 +573,12 @@ select.editable { width: 100px; cursor: pointer; }
 .charges-table th.charges-amount-col,
 .charges-table td.charges-amount-col {
     text-align: right;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-variant-numeric: tabular-nums;
 }
 .charges-table td {
     padding: 4px 6px;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
     color: var(--text);
 }
 .charge-delete {
@@ -594,7 +610,7 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .charge-input.charge-date { width: 130px; }
 .charge-input.charge-payee { width: 140px; }
-.charge-input.charge-amount { width: 90px; text-align: right; font-family: var(--mono); }
+.charge-input.charge-amount { width: 90px; text-align: right; font-family: var(--sans); }
 .charge-input.charge-comment { flex: 1; min-width: 100px; }
 .charge-input:focus { border-color: var(--accent); outline: none; }
 .charge-submit {
@@ -615,15 +631,15 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .planner-week-table td {
     padding: 5px 8px; font-size: 0.8rem;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
     font-variant-numeric: tabular-nums;
 }
-.planner-week-table tbody tr:hover { background: rgba(0,176,240,0.04); }
+.planner-week-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 
 .col-item { text-align: left; font-weight: 500; min-width: 150px; }
 .col-cycle { text-align: left; color: var(--text-dim); font-size: 0.75rem; min-width: 75px; }
-.col-amount { text-align: right; min-width: 90px; font-family: var(--mono); }
-.col-variance { text-align: right; min-width: 90px; font-family: var(--mono); }
+.col-amount { text-align: right; min-width: 90px; font-family: var(--sans); }
+.col-variance { text-align: right; min-width: 90px; font-family: var(--sans); }
 .col-status { text-align: center; min-width: 40px; }
 .col-comment { min-width: 180px; }
 
@@ -635,11 +651,11 @@ select.editable { width: 100px; cursor: pointer; }
     background: transparent; border: 1px solid transparent;
     color: var(--text); text-align: right;
     padding: 2px 4px; width: 100%;
-    font-family: var(--mono); font-size: 0.8rem;
+    font-family: var(--sans); font-size: 0.8rem;
     border-radius: 3px; font-variant-numeric: tabular-nums;
 }
 .actual-input:hover { border-color: var(--border); }
-.actual-input:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.08); }
+.actual-input:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 .comment-input {
     background: transparent; border: 1px solid transparent;
@@ -649,8 +665,8 @@ select.editable { width: 100px; cursor: pointer; }
     min-height: 22px; max-height: 120px; field-sizing: content;
 }
 .comment-input:hover { border-color: var(--border); }
-.comment-input:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.08); color: var(--text); }
-.comment-input::placeholder { color: rgba(136,146,160,0.4); }
+.comment-input:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); }
+.comment-input::placeholder { color: color-mix(in srgb, var(--text-dim) 40%, transparent); }
 
 .status-btn {
     background: transparent; border: 1px solid var(--border);
@@ -659,18 +675,16 @@ select.editable { width: 100px; cursor: pointer; }
     display: inline-flex; align-items: center; justify-content: center;
     transition: all 0.15s;
 }
-.status-pending { color: var(--text-dim); border-color: #444; }
-.status-confirmed { color: var(--green); border-color: var(--green); background: rgba(0,200,83,0.1); }
-.status-adjusted { color: var(--orange); border-color: var(--orange); background: rgba(255,152,0,0.1); }
+.status-pending { color: var(--text-dim); border-color: var(--border); }
+.status-confirmed { color: var(--green); border-color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.status-adjusted { color: var(--orange); border-color: var(--orange); background: color-mix(in srgb, var(--orange) 10%, transparent); }
 .status-btn:hover { transform: scale(1.15); }
 
 .separator-row { }
 .separator-cell {
     text-align: left !important;
-    font-family: 'Segoe UI', system-ui, sans-serif !important;
+    font-family: var(--sans) !important;
     font-size: 0.68rem !important;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     color: var(--text-dim) !important;
     padding: 6px 8px 2px !important;
     border-bottom: 1px solid var(--border) !important;
@@ -684,11 +698,11 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .week-summary-grid > div {
     display: flex; justify-content: space-between;
-    padding: 4px 8px; border-bottom: 1px solid rgba(42,58,94,0.3);
-    font-size: 0.8rem; font-family: var(--mono); font-variant-numeric: tabular-nums;
+    padding: 4px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
+    font-size: 0.8rem; font-family: var(--sans); font-variant-numeric: tabular-nums;
 }
 .week-summary-grid > div > .dim {
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--sans);
 }
 
 .empty-week { text-align: center; padding: 40px; color: var(--text-dim); font-size: 0.95rem; }
@@ -710,7 +724,7 @@ select.editable { width: 100px; cursor: pointer; }
 
 .auto-badge {
     display: inline-block;
-    background: rgba(0,176,240,0.15);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
     color: var(--accent);
     font-size: 0.6rem;
     font-weight: 600;
@@ -718,12 +732,12 @@ select.editable { width: 100px; cursor: pointer; }
     border-radius: 3px;
     margin-left: 4px;
     vertical-align: middle;
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--sans);
 }
 
 .revision-badge {
     display: inline-block;
-    background: rgba(255,152,0,0.15);
+    background: color-mix(in srgb, var(--orange) 15%, transparent);
     color: var(--orange);
     font-size: 0.6rem;
     font-weight: 600;
@@ -731,13 +745,13 @@ select.editable { width: 100px; cursor: pointer; }
     border-radius: 3px;
     margin-left: 6px;
     vertical-align: middle;
-    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--sans);
 }
 
 .detail-row td {
     padding: 0 !important;
     background: rgba(0,0,0,0.15);
-    font-family: 'Segoe UI', system-ui, sans-serif !important;
+    font-family: var(--sans) !important;
 }
 
 .detail-panel {
@@ -750,8 +764,6 @@ select.editable { width: 100px; cursor: pointer; }
 .detail-section { }
 .detail-label {
     font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     color: var(--text-dim);
     font-weight: 600;
     margin-bottom: 4px;
@@ -783,8 +795,8 @@ select.editable { width: 100px; cursor: pointer; }
     resize: vertical;
     min-height: 36px;
 }
-.detail-comment:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.05); }
-.detail-comment::placeholder { color: rgba(136,146,160,0.5); }
+.detail-comment:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.detail-comment::placeholder { color: color-mix(in srgb, var(--text-dim) 50%, transparent); }
 
 .revision-table {
     border-collapse: collapse;
@@ -801,7 +813,7 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .revision-table td {
     padding: 4px 8px;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
     font-family: inherit !important;
 }
 .revision-base td {
@@ -820,7 +832,7 @@ select.editable { width: 100px; cursor: pointer; }
     width: 200px;
 }
 .revision-reason:hover { border-color: var(--border); }
-.revision-reason:focus { border-color: var(--accent); outline: none; background: rgba(0,176,240,0.05); }
+.revision-reason:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 5%, transparent); }
 
 .revision-delete {
     background: transparent;
@@ -844,7 +856,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-weight: 600;
     transition: all 0.15s;
 }
-.add-revision-btn:hover { background: var(--accent); color: #000; }
+.add-revision-btn:hover { background: var(--accent); color: var(--accent-ink); }
 
 .import-upload-btn {
     display: inline-block;
@@ -858,7 +870,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-weight: 600;
     transition: all 0.15s;
 }
-.import-upload-btn:hover { background: var(--accent); color: #000; }
+.import-upload-btn:hover { background: var(--accent); color: var(--accent-ink); }
 
 /* Import tab */
 .import-summary {
@@ -957,18 +969,18 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .import-table td {
     padding: 4px 8px;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 200px;
 }
-.import-table tbody tr:hover { background: rgba(0,176,240,0.04); }
+.import-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 
-.import-date { font-family: var(--mono); font-size: 0.75rem; min-width: 70px; }
+.import-date { font-family: var(--sans); font-size: 0.75rem; min-width: 70px; }
 .import-merchant { font-weight: 500; max-width: 160px; }
 .import-details { color: var(--text-dim); max-width: 200px; font-size: 0.72rem; }
-.import-amount { font-family: var(--mono); text-align: right; white-space: pre; }
+.import-amount { font-family: var(--sans); text-align: right; white-space: pre; }
 .import-category { color: var(--text-dim); font-size: 0.72rem; }
 
 .gl-select {
@@ -1080,7 +1092,7 @@ select.editable { width: 100px; cursor: pointer; }
     cursor: pointer;
     transition: box-shadow 0.15s;
 }
-.google-btn:hover { box-shadow: 0 2px 12px rgba(0,176,240,0.3); }
+.google-btn:hover { box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 30%, transparent); }
 
 .sign-out-btn {
     background: transparent;
@@ -1150,7 +1162,7 @@ select.editable { width: 100px; cursor: pointer; }
     left: 50%;
     transform: translate(-50%, -50%) scale(0);
     background: var(--green);
-    color: #001a14;
+    color: var(--accent-ink);
     padding: 16px 30px;
     border-radius: 999px;
     display: inline-flex;
@@ -1158,7 +1170,7 @@ select.editable { width: 100px; cursor: pointer; }
     align-items: center;
     font-weight: 700;
     font-size: 1.05rem;
-    box-shadow: 0 8px 30px rgba(0,200,83,0.4);
+    box-shadow: 0 8px 30px color-mix(in srgb, var(--green) 40%, transparent);
     animation: celebrate-badge-pop 2s ease-out forwards;
 }
 .celebrate-badge-icon {
@@ -1241,7 +1253,7 @@ select.editable { width: 100px; cursor: pointer; }
 .admin-filter-pill:hover { color: var(--text); border-color: var(--text); }
 .admin-filter-pill.active {
     background: var(--accent);
-    color: #001a2a;
+    color: var(--accent-ink);
     border-color: var(--accent);
     font-weight: 600;
 }
@@ -1260,9 +1272,7 @@ select.editable { width: 100px; cursor: pointer; }
     border-bottom: 1px solid var(--border);
     color: var(--text-dim);
     font-weight: 600;
-    text-transform: uppercase;
     font-size: 0.72rem;
-    letter-spacing: 0.05em;
 }
 .admin-table td {
     padding: 8px 10px;
@@ -1282,12 +1292,10 @@ select.editable { width: 100px; cursor: pointer; }
     border-radius: 10px;
     font-size: 0.72rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
-.admin-status-pending { background: rgba(255,152,0,0.15); color: var(--orange); border: 1px solid var(--orange); }
-.admin-status-sent { background: rgba(0,200,83,0.15); color: var(--green); border: 1px solid var(--green); }
-.admin-status-failed { background: rgba(255,82,82,0.15); color: var(--red); border: 1px solid var(--red); }
+.admin-status-pending { background: color-mix(in srgb, var(--orange) 15%, transparent); color: var(--orange); border: 1px solid var(--orange); }
+.admin-status-sent { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); border: 1px solid var(--green); }
+.admin-status-failed { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); border: 1px solid var(--red); }
 .seed-label { font-weight: 600; }
 .seed-desc { font-size: 0.8rem; color: var(--text-dim); margin-top: 2px; }
 .admin-actions { white-space: nowrap; }
@@ -1300,7 +1308,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 0.78rem;
     cursor: pointer;
 }
-.admin-retry-btn:hover { background: var(--accent); color: #001a2a; }
+.admin-retry-btn:hover { background: var(--accent); color: var(--accent-ink); }
 .admin-empty-row td {
     text-align: center;
     color: var(--text-dim);
@@ -1416,7 +1424,7 @@ select.editable { width: 100px; cursor: pointer; }
 .notif-item:hover { background: var(--surface2); }
 .notif-item:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .notif-item-unread {
-    background: rgba(0,176,240,0.07);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
     border-left: 3px solid var(--accent);
     padding-left: 11px;
 }
@@ -1428,8 +1436,6 @@ select.editable { width: 100px; cursor: pointer; }
     color: var(--text-dim);
     font-size: 0.7rem;
     margin-top: 6px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 .notif-empty {
     padding: 28px 14px;
@@ -1498,8 +1504,6 @@ select.editable { width: 100px; cursor: pointer; }
     padding: 0 6px;
     color: var(--accent);
     font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
 }
 .notif-prefs-row {
     display: flex;
@@ -1549,17 +1553,17 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .notif-prefs-save {
     background: var(--accent);
-    color: #001a2a;
+    color: var(--accent-ink);
     border-color: var(--accent);
     font-weight: 600;
 }
-.notif-prefs-save:hover { box-shadow: 0 2px 12px rgba(0,176,240,0.3); }
+.notif-prefs-save:hover { box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 30%, transparent); }
 .notif-prefs-cancel:hover { color: var(--text); border-color: var(--text); }
 
 /* ── Toast ── */
 .toast {
     position: fixed; bottom: 20px; right: 20px;
-    background: var(--green); color: #000;
+    background: var(--green); color: var(--accent-ink);
     padding: 8px 18px; border-radius: 6px;
     font-size: 0.82rem; font-weight: 600;
     opacity: 0; transition: opacity 0.3s; pointer-events: none;
@@ -1574,7 +1578,7 @@ select.editable { width: 100px; cursor: pointer; }
 
 /* ── PM DLBooks Tab ── */
 
-.pm-macro-header { background: #2a1040; color: #b388ff; }
+.pm-macro-header { background: #2a1040; color: var(--purple); }
 .pm-micro-header { background: #1a2a40; color: var(--accent); }
 
 .pm-task-list { display: flex; flex-direction: column; }
@@ -1582,10 +1586,10 @@ select.editable { width: 100px; cursor: pointer; }
 .pm-task-row {
     display: flex; align-items: center; gap: 8px;
     padding: 8px 14px;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
     font-size: 0.85rem;
 }
-.pm-task-row:hover { background: rgba(0,176,240,0.04); }
+.pm-task-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 
 .pm-task-name { flex: 1; font-weight: 500; }
 .pm-task-name-input {
@@ -1600,14 +1604,14 @@ select.editable { width: 100px; cursor: pointer; }
     text-transform: uppercase; letter-spacing: 0.3px; white-space: nowrap;
 }
 
-.pm-status-not-started { background: rgba(136,146,160,0.15); color: var(--text-dim); }
-.pm-status-in-progress { background: rgba(0,176,240,0.15); color: var(--accent); }
-.pm-status-done        { background: rgba(0,200,83,0.15);  color: var(--green); }
-.pm-status-blocked     { background: rgba(255,82,82,0.15); color: var(--red); }
+.pm-status-not-started { background: color-mix(in srgb, var(--text-dim) 15%, transparent); color: var(--text-dim); }
+.pm-status-in-progress { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.pm-status-done        { background: color-mix(in srgb, var(--green) 15%, transparent);  color: var(--green); }
+.pm-status-blocked     { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 
-.pm-assignee-brad  { background: rgba(0,176,240,0.1); color: var(--accent); }
-.pm-assignee-diana { background: rgba(176,0,240,0.1); color: #b388ff; }
-.pm-assignee-both  { background: rgba(255,152,0,0.1); color: var(--orange); }
+.pm-assignee-brad  { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.pm-assignee-diana { background: rgba(176,0,240,0.1); color: var(--purple); }
+.pm-assignee-both  { background: color-mix(in srgb, var(--orange) 10%, transparent); color: var(--orange); }
 
 .pm-task-delete {
     background: transparent; border: none; color: var(--red);
@@ -1618,7 +1622,7 @@ select.editable { width: 100px; cursor: pointer; }
 .pm-task-detail {
     background: rgba(0,0,0,0.15);
     padding: 12px 14px 12px 36px;
-    border-bottom: 1px solid rgba(42,58,94,0.3);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent);
     display: none;
 }
 .pm-task-detail.open { display: block; }
@@ -1777,7 +1781,7 @@ select.editable { width: 100px; cursor: pointer; }
 .archived-row-restore { flex: none; }
 .projects-new-btn {
     background: var(--accent);
-    color: #001a2a;
+    color: var(--accent-ink);
     border: none;
     padding: 10px 22px;
     border-radius: 6px;
@@ -1839,7 +1843,7 @@ select.editable { width: 100px; cursor: pointer; }
 .project-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .project-card-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
 .project-card-name { font-size: 1rem; font-weight: 500; color: var(--text); margin: 0; flex: 1; word-break: break-word; }
-.project-card-dates { color: var(--text-dim); font-size: 0.8rem; font-family: var(--mono); }
+.project-card-dates { color: var(--text-dim); font-size: 0.8rem; font-family: var(--sans); }
 .project-card-desc { color: var(--text-dim); font-size: 0.82rem; line-height: 1.4; max-height: 3.6em; overflow: hidden; }
 .project-card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 6px; }
 .project-card-chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -1849,31 +1853,29 @@ select.editable { width: 100px; cursor: pointer; }
     padding: 3px 8px;
     border-radius: 999px;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     flex-shrink: 0;
 }
-.status-planning  { background: rgba(112,48,160,0.18); color: #b48bd9; }
-.status-active    { background: rgba(0,176,240,0.18); color: var(--accent); }
-.status-on-hold   { background: rgba(255,152,0,0.16); color: var(--orange); }
-.status-completed { background: rgba(0,200,83,0.16); color: var(--green); }
-.status-cancelled { background: rgba(255,82,82,0.14); color: var(--red); }
+.status-planning  { background: color-mix(in srgb, var(--purple) 18%, transparent); color: var(--purple); }
+.status-active    { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.status-on-hold   { background: color-mix(in srgb, var(--orange) 16%, transparent); color: var(--orange); }
+.status-completed { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+.status-cancelled { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
 
 /* Participant chips (shared between cards and editor — Task 1.2) */
 .chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: rgba(0,176,240,0.14);
-    color: var(--accent);
+    background: var(--surface2);
+    color: var(--text);
     padding: 3px 10px 3px 3px;
     border-radius: 999px;
     font-size: 0.78rem;
     font-weight: 500;
 }
 .chip-external {
-    background: rgba(112,48,160,0.18);
-    color: #b48bd9;
+    background: color-mix(in srgb, var(--purple) 18%, transparent);
+    color: var(--purple);
 }
 .chip-avatar {
     display: inline-flex;
@@ -1911,10 +1913,10 @@ select.editable { width: 100px; cursor: pointer; }
     gap: 16px;
 }
 .form-row { display: flex; flex-direction: column; gap: 6px; }
-.form-row > label { color: var(--text-dim); font-size: 0.78rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; }
+.form-row > label { color: var(--text-dim); font-size: 0.78rem; font-weight: 500; }
 .form-row-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 .form-row-grid > div { display: flex; flex-direction: column; gap: 6px; }
-.form-row-grid label { color: var(--text-dim); font-size: 0.78rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; }
+.form-row-grid label { color: var(--text-dim); font-size: 0.78rem; font-weight: 500; }
 
 .project-form input[type="text"],
 .project-form input[type="date"],
@@ -1935,15 +1937,15 @@ select.editable { width: 100px; cursor: pointer; }
 .project-form textarea:focus {
     border-color: var(--accent);
     outline: none;
-    background: rgba(0,176,240,0.06);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 .form-error {
     display: none;
     color: var(--red);
     font-size: 0.85rem;
-    background: rgba(255,82,82,0.1);
-    border: 1px solid rgba(255,82,82,0.3);
+    background: color-mix(in srgb, var(--red) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
     border-radius: 4px;
     padding: 8px 12px;
 }
@@ -1959,12 +1961,12 @@ select.editable { width: 100px; cursor: pointer; }
     border: 1px solid transparent;
     transition: filter 0.15s, border-color 0.15s, background 0.15s;
 }
-.btn-primary { background: var(--accent); color: #001a2a; }
+.btn-primary { background: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover { filter: brightness(1.15); }
 .btn-secondary { background: transparent; color: var(--text); border-color: var(--border); }
 .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
 .btn-danger { background: transparent; color: var(--red); border-color: var(--red); margin-right: auto; }
-.btn-danger:hover { background: rgba(255,82,82,0.1); }
+.btn-danger:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
 
 /* Participants editor */
 .participants-editor { display: flex; flex-direction: column; gap: 10px; }
@@ -1999,7 +2001,7 @@ select.editable { width: 100px; cursor: pointer; }
 .project-card-stats {
     color: var(--text-dim);
     font-size: 0.76rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
 }
 .project-card-stats-empty { font-style: italic; opacity: 0.7; }
 
@@ -2012,7 +2014,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 0.82rem;
     color: var(--text-dim);
 }
-.overview-sort-label { text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.7rem; }
+.overview-sort-label { font-size: 0.7rem; }
 .overview-sort-field select {
     background: var(--surface);
     color: var(--text);
@@ -2088,7 +2090,7 @@ select.editable { width: 100px; cursor: pointer; }
     gap: 4px;
     font-size: 0.76rem;
     color: var(--text-dim);
-    font-family: var(--mono);
+    font-family: var(--sans);
 }
 .project-card-progress-empty { font-style: italic; opacity: 0.7; }
 .project-card-progress-bar {
@@ -2109,12 +2111,12 @@ select.editable { width: 100px; cursor: pointer; }
     gap: 10px;
     flex-wrap: wrap;
     font-size: 0.76rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
 }
 .project-card-milestone { color: var(--accent); }
-.project-card-overdue { color: #d97706; }
+.project-card-overdue { color: var(--orange); }
 /* 7.2.d — orange "Stale" badge for projects idle >14 days. */
-.project-card-stale { color: #c2410c; }
+.project-card-stale { color: var(--red); }
 
 /* 7.2.b — "Suggest: <date>" pill on the + Add task row. */
 .task-add-due-suggest {
@@ -2145,18 +2147,18 @@ select.editable { width: 100px; cursor: pointer; }
     border-bottom: 1px solid var(--border);
     margin-bottom: 18px;
 }
-.project-detail-dates { color: var(--text-dim); font-size: 0.85rem; font-family: var(--mono); }
+.project-detail-dates { color: var(--text-dim); font-size: 0.85rem; font-family: var(--sans); }
 .project-detail-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .project-detail-desc { color: var(--text-dim); font-size: 0.88rem; line-height: 1.5; margin: 0; }
 
 .project-detail-tasks { display: flex; flex-direction: column; gap: 12px; }
 .tasks-header { display: flex; align-items: baseline; gap: 12px; }
 .tasks-title { font-size: 1rem; color: var(--text); font-weight: 500; margin: 0; }
-.tasks-count { color: var(--text-dim); font-size: 0.8rem; font-family: var(--mono); }
+.tasks-count { color: var(--text-dim); font-size: 0.8rem; font-family: var(--sans); }
 
 .tasks-add-row {
     display: grid;
-    grid-template-columns: 1fr 160px 160px auto;
+    grid-template-columns: 1fr 160px 160px auto auto; /* name, assignee, due, due-suggest, Add */
     gap: 8px;
     align-items: center;
     padding: 8px;
@@ -2221,10 +2223,10 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .task-row-status:focus { outline: none; border-color: var(--accent); }
 .task-row-status.status-not-started { color: var(--text-dim); }
-.task-row-status.status-in-progress { color: var(--accent); border-color: rgba(0,176,240,0.4); }
-.task-row-status.status-review      { color: #b48bd9; border-color: rgba(112,48,160,0.4); }
-.task-row-status.status-done        { color: var(--green); border-color: rgba(0,200,83,0.4); }
-.task-row-status.status-blocked     { color: var(--red); border-color: rgba(255,82,82,0.4); }
+.task-row-status.status-in-progress { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.task-row-status.status-review      { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 40%, transparent); }
+.task-row-status.status-done        { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+.task-row-status.status-blocked     { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 
 .task-row-assignee { display: flex; }
 .task-row-unassigned { color: var(--text-dim); font-size: 0.78rem; font-style: italic; }
@@ -2232,7 +2234,7 @@ select.editable { width: 100px; cursor: pointer; }
 .task-row-due {
     color: var(--text-dim);
     font-size: 0.8rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
     text-align: right;
 }
 .task-row-due-overdue { color: var(--red); font-weight: 600; }
@@ -2250,7 +2252,7 @@ select.editable { width: 100px; cursor: pointer; }
     opacity: 0.5;
     transition: opacity 0.12s, color 0.12s, background 0.12s;
 }
-.task-row-delete:hover { opacity: 1; color: var(--red); background: rgba(255,82,82,0.08); }
+.task-row-delete:hover { opacity: 1; color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
 
 /* ── Slide-in task panel ── */
 
@@ -2292,8 +2294,6 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-project {
     color: var(--text-dim);
     font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
 }
 .task-panel-close {
     background: transparent;
@@ -2334,13 +2334,13 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-body textarea:focus {
     border-color: var(--accent);
     outline: none;
-    background: rgba(0,176,240,0.06);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 .task-panel-meta {
     color: var(--text-dim);
     font-size: 0.76rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
     padding-top: 6px;
 }
 
@@ -2395,8 +2395,6 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 0.92rem;
     color: var(--text-dim);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 .task-panel-subtask-add {
     display: grid;
@@ -2472,9 +2470,9 @@ select.editable { width: 100px; cursor: pointer; }
     display: inline-block;
     margin-left: 8px;
     padding: 1px 6px;
-    background: rgba(255, 82, 82, 0.14);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
     color: var(--red);
-    border: 1px solid rgba(255, 82, 82, 0.4);
+    border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
     border-radius: 10px;
     font-size: 0.72rem;
     font-weight: 500;
@@ -2496,8 +2494,6 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 0.85rem;
     font-weight: 500;
     margin: 0;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 .task-panel-deps-add {
     display: grid;
@@ -2538,15 +2534,15 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-dep-name { color: var(--text); word-break: break-word; }
 .task-panel-dep-status {
     font-size: 0.72rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
     padding: 2px 6px;
     border-radius: 10px;
     border: 1px solid var(--border);
     color: var(--text-dim);
 }
-.task-panel-dep-status.status-done { color: var(--green); border-color: rgba(0,200,83,0.4); }
-.task-panel-dep-status.status-in-progress { color: var(--accent); border-color: rgba(0,176,240,0.4); }
-.task-panel-dep-status.status-blocked { color: var(--red); border-color: rgba(255,82,82,0.4); }
+.task-panel-dep-status.status-done { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+.task-panel-dep-status.status-in-progress { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.task-panel-dep-status.status-blocked { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .task-panel-dep-remove {
     background: none;
     border: none;
@@ -2584,8 +2580,6 @@ select.editable { width: 100px; cursor: pointer; }
     color: var(--accent);
     font-size: 0.85rem;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 .task-panel-activity-list {
     list-style: none;
@@ -2614,7 +2608,7 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-event-text em {
     color: var(--text);
     font-style: normal;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 0.78rem;
     background: var(--surface);
     padding: 1px 5px;
@@ -2624,7 +2618,7 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-event-time {
     color: var(--text-dim);
     font-size: 0.75rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
     flex-shrink: 0;
 }
 .task-panel-comment {
@@ -2650,7 +2644,7 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-comment-time {
     color: var(--text-dim);
     font-size: 0.78rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
     flex-shrink: 0;
 }
 .task-panel-comment-text {
@@ -2696,8 +2690,6 @@ select.editable { width: 100px; cursor: pointer; }
     color: var(--accent);
     font-size: 0.85rem;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 .task-panel-attachments-list {
     list-style: none;
@@ -2729,7 +2721,7 @@ select.editable { width: 100px; cursor: pointer; }
 .task-panel-attachment-sub {
     color: var(--text-dim);
     font-size: 0.78rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
     word-break: break-all;
     white-space: nowrap;
     overflow: hidden;
@@ -2776,7 +2768,7 @@ select.editable { width: 100px; cursor: pointer; }
 }
 .task-panel-attachments-dropzone-active {
     border-color: var(--accent);
-    background: rgba(0, 176, 240, 0.06);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 .task-panel-attachments-hint { color: var(--text-dim); font-size: 0.82rem; }
 .task-panel-attachments-url summary {
@@ -2819,7 +2811,7 @@ select.editable { width: 100px; cursor: pointer; }
     transform: translateY(-1px);
 }
 .task-row-milestone {
-    background: linear-gradient(90deg, rgba(0, 176, 240, 0.08), transparent 30%);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent 30%);
     border-left-color: var(--accent);
 }
 .task-row-milestone.task-row-subtask {
@@ -2899,10 +2891,8 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 0.82rem;
 }
 .tasks-toolbar-label {
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     color: var(--text-dim);
 }
 .tasks-toolbar select {
@@ -2940,10 +2930,8 @@ select.editable { width: 100px; cursor: pointer; }
     margin-top: 8px;
     padding: 4px 8px;
     color: var(--text-dim);
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     background: var(--surface);
     border-left: 3px solid var(--accent);
     border-radius: 2px;
@@ -3009,10 +2997,8 @@ select.editable { width: 100px; cursor: pointer; }
     border-left: 1px solid var(--border);
     padding: 8px 6px 0;
     color: var(--text-dim);
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     box-sizing: border-box;
     overflow: hidden;
     white-space: nowrap;
@@ -3051,7 +3037,7 @@ select.editable { width: 100px; cursor: pointer; }
     padding: 0 8px;
     border: 1px solid transparent;
     border-radius: 4px;
-    background: rgba(0,176,240,0.18);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--text);
     font: inherit;
     font-size: 0.8rem;
@@ -3063,11 +3049,11 @@ select.editable { width: 100px; cursor: pointer; }
     transition: filter 0.1s;
 }
 .timeline-bar:hover { filter: brightness(1.15); }
-.timeline-bar.status-not-started { background: rgba(136,146,160,0.18); border-color: rgba(136,146,160,0.4); color: var(--text); }
-.timeline-bar.status-in-progress { background: rgba(0,176,240,0.22); border-color: rgba(0,176,240,0.5); color: var(--accent); }
-.timeline-bar.status-review      { background: rgba(112,48,160,0.22); border-color: rgba(112,48,160,0.5); color: #b48bd9; }
-.timeline-bar.status-done        { background: rgba(0,200,83,0.22); border-color: rgba(0,200,83,0.5); color: var(--green); }
-.timeline-bar.status-blocked     { background: rgba(255,82,82,0.22); border-color: rgba(255,82,82,0.5); color: var(--red); }
+.timeline-bar.status-not-started { background: color-mix(in srgb, var(--text-dim) 18%, transparent); border-color: color-mix(in srgb, var(--text-dim) 40%, transparent); color: var(--text); }
+.timeline-bar.status-in-progress { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
+.timeline-bar.status-review      { background: color-mix(in srgb, var(--purple) 22%, transparent); border-color: color-mix(in srgb, var(--purple) 50%, transparent); color: var(--purple); }
+.timeline-bar.status-done        { background: color-mix(in srgb, var(--green) 22%, transparent); border-color: color-mix(in srgb, var(--green) 50%, transparent); color: var(--green); }
+.timeline-bar.status-blocked     { background: color-mix(in srgb, var(--red) 22%, transparent); border-color: color-mix(in srgb, var(--red) 50%, transparent); color: var(--red); }
 .timeline-bar-name {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3098,7 +3084,7 @@ select.editable { width: 100px; cursor: pointer; }
     white-space: nowrap;
 }
 .timeline-milestone-glyph {
-    color: #f5b301;
+    color: var(--accent);
     font-size: 1.1rem;
     line-height: 1;
     text-shadow: 0 0 4px rgba(245,179,1,0.4);
@@ -3107,8 +3093,8 @@ select.editable { width: 100px; cursor: pointer; }
 .timeline-milestone-name {
     color: var(--text-dim);
 }
-.timeline-milestone.status-done .timeline-milestone-glyph { color: var(--green); text-shadow: 0 0 4px rgba(0,200,83,0.4); }
-.timeline-milestone.status-blocked .timeline-milestone-glyph { color: var(--red); text-shadow: 0 0 4px rgba(255,82,82,0.4); }
+.timeline-milestone.status-done .timeline-milestone-glyph { color: var(--green); text-shadow: 0 0 4px color-mix(in srgb, var(--green) 40%, transparent); }
+.timeline-milestone.status-blocked .timeline-milestone-glyph { color: var(--red); text-shadow: 0 0 4px color-mix(in srgb, var(--red) 40%, transparent); }
 
 /* Calendar (month grid) view (Task 4.3) */
 .cal-container {
@@ -3142,7 +3128,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 1.1rem;
     cursor: pointer;
 }
-.cal-nav-prev:hover, .cal-nav-next:hover { background: rgba(0,176,240,0.08); }
+.cal-nav-prev:hover, .cal-nav-next:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .cal-nav-today { font-size: 0.85rem; padding: 6px 12px; }
 .cal-weekday-header {
     display: grid;
@@ -3153,10 +3139,8 @@ select.editable { width: 100px; cursor: pointer; }
 .cal-weekday {
     padding: 6px 8px;
     color: var(--text-dim);
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     text-align: center;
 }
 .cal-grid {
@@ -3175,11 +3159,11 @@ select.editable { width: 100px; cursor: pointer; }
     gap: 4px;
 }
 .cal-day:nth-child(7n) { border-right: none; }
-.cal-day:hover { background: rgba(0,176,240,0.04); }
+.cal-day:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .cal-day.is-outside { background: rgba(0,0,0,0.04); }
 .cal-day.is-outside .cal-day-number { color: var(--text-dim); opacity: 0.6; }
 .cal-day.is-today {
-    background: rgba(0,176,240,0.08);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .cal-day.is-today .cal-day-number {
     color: var(--accent);
@@ -3213,11 +3197,11 @@ select.editable { width: 100px; cursor: pointer; }
     text-overflow: ellipsis;
 }
 .cal-pill:hover { filter: brightness(1.15); }
-.cal-pill.status-not-started { background: rgba(136,146,160,0.18); border-color: rgba(136,146,160,0.4); }
-.cal-pill.status-in-progress { background: rgba(0,176,240,0.22); border-color: rgba(0,176,240,0.5); color: var(--accent); }
-.cal-pill.status-review      { background: rgba(112,48,160,0.22); border-color: rgba(112,48,160,0.5); color: #b48bd9; }
-.cal-pill.status-done        { background: rgba(0,200,83,0.22); border-color: rgba(0,200,83,0.5); color: var(--green); }
-.cal-pill.status-blocked     { background: rgba(255,82,82,0.22); border-color: rgba(255,82,82,0.5); color: var(--red); }
+.cal-pill.status-not-started { background: color-mix(in srgb, var(--text-dim) 18%, transparent); border-color: color-mix(in srgb, var(--text-dim) 40%, transparent); }
+.cal-pill.status-in-progress { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
+.cal-pill.status-review      { background: color-mix(in srgb, var(--purple) 22%, transparent); border-color: color-mix(in srgb, var(--purple) 50%, transparent); color: var(--purple); }
+.cal-pill.status-done        { background: color-mix(in srgb, var(--green) 22%, transparent); border-color: color-mix(in srgb, var(--green) 50%, transparent); color: var(--green); }
+.cal-pill.status-blocked     { background: color-mix(in srgb, var(--red) 22%, transparent); border-color: color-mix(in srgb, var(--red) 50%, transparent); color: var(--red); }
 .cal-pill.cal-pill-start { opacity: 0.5; font-style: italic; }
 
 /* Day-detail popover */
@@ -3276,12 +3260,11 @@ select.editable { width: 100px; cursor: pointer; }
     text-align: left;
     cursor: pointer;
 }
-.cal-day-popover-task:hover { background: rgba(0,176,240,0.06); }
+.cal-day-popover-task:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .cal-day-popover-kind {
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-size: 0.7rem;
     color: var(--text-dim);
-    text-transform: uppercase;
     width: 36px;
     flex-shrink: 0;
 }
@@ -3374,14 +3357,14 @@ select.editable { width: 100px; cursor: pointer; }
 .mytasks-section-toggle { font-size: 0.75rem; color: var(--text-dim); width: 12px; }
 .mytasks-section-label { flex: 1; font-weight: 500; }
 .mytasks-section-count {
-    background: rgba(0,176,240,0.14);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--accent);
     padding: 2px 8px;
     border-radius: 999px;
     font-size: 0.74rem;
 }
 .mytasks-section[data-bucket="overdue"] .mytasks-section-count {
-    background: rgba(255,82,82,0.14);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
     color: var(--red);
 }
 .mytasks-section.collapsed .mytasks-section-body { display: none; }
@@ -3407,7 +3390,7 @@ select.editable { width: 100px; cursor: pointer; }
     border-bottom: 1px solid transparent;
     transition: background 0.1s;
 }
-.mytasks-task-row:hover { background: rgba(0,176,240,0.06); }
+.mytasks-task-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .mytasks-task-row:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
@@ -3436,7 +3419,7 @@ select.editable { width: 100px; cursor: pointer; }
 .mytasks-task-due {
     color: var(--text-dim);
     font-size: 0.78rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
 }
 .mytasks-task-status { font-size: 0.7rem; }
 
@@ -3459,8 +3442,8 @@ select.editable { width: 100px; cursor: pointer; }
 /* Digest: distinguish from body copy with a "TODAY" callout panel. */
 .dashboard-digest {
     position: relative;
-    background: linear-gradient(180deg, rgba(0,176,240,0.10), rgba(0,176,240,0.02));
-    border: 1px solid rgba(0,176,240,0.22);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 2%, transparent));
+    border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
     border-left: 3px solid var(--accent);
     border-radius: var(--radius-md);
     padding: 14px 18px 14px 20px;
@@ -3492,7 +3475,7 @@ select.editable { width: 100px; cursor: pointer; }
 .dashboard-card {
     position: relative;
     background: linear-gradient(180deg, var(--surface-raised), var(--surface));
-    border: 1px solid rgba(42,58,94,0.86);
+    border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
     border-radius: var(--radius-md);
     padding: 18px 20px 16px;
     display: flex;
@@ -3522,30 +3505,28 @@ select.editable { width: 100px; cursor: pointer; }
     font-weight: 600;
     color: var(--text);
     line-height: 1;
-    font-family: var(--mono);
+    font-family: var(--sans);
     letter-spacing: -0.02em;
 }
 .dashboard-card-label {
     color: var(--text-dim);
     font-size: 0.72rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     font-weight: 600;
 }
 
 /* Overdue flagged state — only applied when value > 0 (gated by JS). */
 .dashboard-card-flag {
-    border-color: rgba(255, 82, 82, 0.45);
-    background: linear-gradient(180deg, rgba(255,82,82,0.12), var(--surface) 70%);
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--red) 12%, transparent), var(--surface) 70%);
     animation: dashboard-pulse 2.4s ease-in-out infinite;
 }
 .dashboard-card-flag .dashboard-card-value {
     color: var(--red);
-    text-shadow: 0 0 24px rgba(255,82,82,0.35);
+    text-shadow: 0 0 24px color-mix(in srgb, var(--red) 35%, transparent);
 }
 @keyframes dashboard-pulse {
-    0%, 100% { box-shadow: var(--shadow-sm), 0 0 0 0 rgba(255,82,82,0); }
-    50%      { box-shadow: var(--shadow-sm), 0 0 0 4px rgba(255,82,82,0.10); }
+    0%, 100% { box-shadow: var(--shadow-sm), 0 0 0 0 color-mix(in srgb, var(--red) 0%, transparent); }
+    50%      { box-shadow: var(--shadow-sm), 0 0 0 4px color-mix(in srgb, var(--red) 10%, transparent); }
 }
 
 /* Clickable cards: cursor + chevron affordance + lift on hover. */
@@ -3578,8 +3559,8 @@ select.editable { width: 100px; cursor: pointer; }
 /* Active (drill-open) state — palette aligned with accent (was green). */
 .dashboard-card-active {
     border-color: var(--accent);
-    background: linear-gradient(180deg, rgba(0,176,240,0.14), var(--surface) 70%);
-    box-shadow: var(--shadow-md), inset 0 0 0 1px rgba(0,176,240,0.18);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent), var(--surface) 70%);
+    box-shadow: var(--shadow-md), inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .dashboard-card-active::after {
     opacity: 1;
@@ -3590,7 +3571,7 @@ select.editable { width: 100px; cursor: pointer; }
 /* ── Drill list ── */
 .dashboard-drill {
     background: linear-gradient(180deg, var(--surface-raised), var(--surface));
-    border: 1px solid rgba(42,58,94,0.86);
+    border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
     border-radius: var(--radius-md);
     padding: 16px 18px;
     box-shadow: var(--shadow-sm);
@@ -3647,7 +3628,7 @@ select.editable { width: 100px; cursor: pointer; }
 .dashboard-drill-row:last-child { border-bottom: none; }
 .dashboard-drill-row:hover,
 .dashboard-drill-row:focus-visible {
-    background: rgba(0,176,240,0.085);
+    background: color-mix(in srgb, var(--accent) 8.5%, transparent);
     outline: none;
 }
 .dashboard-drill-project {
@@ -3671,7 +3652,7 @@ select.editable { width: 100px; cursor: pointer; }
 /* ── Bar chart ── */
 .dashboard-chart-card {
     background: linear-gradient(180deg, var(--surface-raised), var(--surface));
-    border: 1px solid rgba(42,58,94,0.86);
+    border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
     border-radius: var(--radius-md);
     padding: 18px 22px 16px;
     box-shadow: var(--shadow-sm);
@@ -3695,8 +3676,6 @@ select.editable { width: 100px; cursor: pointer; }
 .dashboard-chart-sub {
     font-size: 0.72rem;
     color: var(--text-dim);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 .dashboard-chart {
     width: 100%;
@@ -3715,18 +3694,18 @@ select.editable { width: 100px; cursor: pointer; }
     fill: var(--accent);
     transition: fill 0.15s ease, opacity 0.15s ease;
 }
-.dashboard-bar-group:hover .dashboard-bar:not(.dashboard-bar-empty) { fill: #4dc7ff; }
+.dashboard-bar-group:hover .dashboard-bar:not(.dashboard-bar-empty) { fill: color-mix(in srgb, var(--accent) 80%, white); }
 .dashboard-bar-empty { fill: var(--border); opacity: 0.5; }
 .dashboard-bar-value {
     fill: var(--text);
     font-size: 11px;
-    font-family: var(--mono);
+    font-family: var(--sans);
     font-weight: 600;
 }
 .dashboard-bar-label {
     fill: var(--text-dim);
     font-size: 10px;
-    font-family: var(--mono);
+    font-family: var(--sans);
 }
 
 /* ── Files tab (Task 5.4) ── */
@@ -3764,7 +3743,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-weight: 500;
 }
 .files-group-count {
-    background: rgba(0,176,240,0.14);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--accent);
     padding: 2px 8px;
     border-radius: 999px;
@@ -3782,7 +3761,7 @@ select.editable { width: 100px; cursor: pointer; }
     font-size: 0.85rem;
 }
 .files-row:first-child { border-top: none; }
-.files-row:hover { background: rgba(0,176,240,0.06); }
+.files-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .files-row:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
@@ -3792,8 +3771,6 @@ select.editable { width: 100px; cursor: pointer; }
     background: transparent;
     color: var(--text-dim);
     font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
     font-weight: 500;
 }
 .files-row-head:hover { background: transparent; }
@@ -3807,7 +3784,7 @@ select.editable { width: 100px; cursor: pointer; }
 .files-cell-kind, .files-cell-size, .files-cell-by, .files-cell-when {
     color: var(--text-dim);
     font-size: 0.78rem;
-    font-family: var(--mono);
+    font-family: var(--sans);
 }
 
 @media (max-width: 720px) {
@@ -3829,43 +3806,31 @@ select.editable { width: 100px; cursor: pointer; }
     .files-cell-when { grid-area: when; text-align: right; }
 }
 
-/* ── Styling refresh overrides (2026-06) ── */
+/* ── Theme layer (2026-06 refresh, reworked 2026-12) ──
+   Shared shape + surface rules applied across modules. Flat surfaces with
+   hairline borders; no gradients, glows or hover lifts. */
 :root {
     --muted: var(--text-dim);
-    --surface-raised: #1d2948;
-    --surface-soft: rgba(255,255,255,0.035);
-    --accent-soft: rgba(0,176,240,0.12);
-    --accent-line: rgba(0,176,240,0.45);
+    --surface-soft: rgba(255,255,255,0.03);
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+    --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
     --radius-sm: 6px;
     --radius-md: 10px;
     --radius-lg: 14px;
-    --shadow-sm: 0 4px 14px rgba(0,0,0,0.18);
-    --shadow-md: 0 12px 32px rgba(0,0,0,0.28);
-    --focus-ring: 0 0 0 3px rgba(0,176,240,0.24);
+    --shadow-sm: none;
+    --shadow-md: 0 16px 40px rgba(0,0,0,0.35);
+    --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
-body {
-    background:
-        radial-gradient(circle at top left, rgba(0,176,240,0.10), transparent 34rem),
-        radial-gradient(circle at 80% 0, rgba(112,48,160,0.10), transparent 30rem),
-        var(--bg);
-}
-
-header {
-    background: rgba(22,33,62,0.92);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--accent-line);
-    box-shadow: var(--shadow-sm);
-}
-header h1 { letter-spacing: 0.01em; }
-main { padding: 20px; }
-.module-content { padding: 18px; }
+main { padding: 24px; }
+.module-content { padding: 24px; }
 
 .top-nav-btn,
 .sub-tab-btn,
 .tab-btn,
 .projects-subtab,
-.view-tab,
+.view-tab { border-radius: 0; }
+
 .btn-primary,
 .btn-secondary,
 .btn-danger,
@@ -3887,26 +3852,34 @@ main { padding: 20px; }
     border-radius: var(--radius-sm);
 }
 
-.top-nav-btn,
-.sub-tab-btn,
-.tab-btn,
-.projects-subtab,
-.view-tab {
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
-}
-.top-nav-btn:hover,
-.sub-tab-btn:hover,
-.tab-btn:hover,
-.projects-subtab:hover,
-.view-tab:hover { transform: translateY(-1px); }
-.top-nav-btn.active {
-    box-shadow: 0 0 0 1px rgba(255,255,255,0.12) inset, 0 8px 18px rgba(0,176,240,0.18);
-}
-.sub-nav,
+/* Projects sub-tabs + project view tabs share the Finance underline tabs. */
 .projects-subtabs,
 .view-tabs {
-    background: rgba(22,33,62,0.78);
-    border-bottom-color: rgba(42,58,94,0.72);
+    gap: 4px;
+    padding: 0;
+    border-bottom: 1px solid var(--border);
+}
+.projects-subtabs { margin: -24px -24px 24px; padding: 0 24px; background: var(--surface); }
+.projects-subtab,
+.view-tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-dim);
+    padding: 11px 12px 9px;
+    font-size: 0.86rem;
+    font-weight: 500;
+    transform: none;
+    transition: color 0.15s, border-color 0.15s;
+}
+.projects-subtab:hover,
+.view-tab:hover { background: transparent; color: var(--text); }
+.projects-subtab.active,
+.view-tab.active {
+    background: transparent;
+    color: var(--text);
+    border-color: transparent;
+    border-bottom-color: var(--accent);
 }
 
 .section-card,
@@ -3928,8 +3901,7 @@ main { padding: 20px; }
 .notif-prefs-modal,
 .login-card {
     border-radius: var(--radius-md);
-    border-color: rgba(42,58,94,0.86);
-    box-shadow: var(--shadow-sm);
+    border-color: var(--border);
 }
 .section-card,
 .account-card,
@@ -3937,39 +3909,29 @@ main { padding: 20px; }
 .project-card,
 .mytasks-section,
 .dashboard-card,
-.files-group {
-    background: linear-gradient(180deg, var(--surface-raised), var(--surface));
-}
-.section-card:hover,
+.files-group { background: var(--surface); }
 .account-card:hover,
 .project-card:hover,
 .dashboard-card-clickable:hover,
-.mytasks-section:hover,
-.files-group:hover {
-    border-color: var(--accent-line);
-    box-shadow: var(--shadow-md);
-}
+.files-group:hover { border-color: color-mix(in srgb, var(--text-dim) 45%, var(--border)); }
+.task-panel,
+.notif-bell-dropdown,
+.notif-prefs-modal { box-shadow: var(--shadow-md); }
 
-.section-header {
-    letter-spacing: 0.01em;
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-}
+/* Table column heads: small, sentence case, dim — the numbers are the content. */
 .budget-table th,
 .planner-week-table th,
 .import-table th,
 .admin-table thead th {
-    background: rgba(15,52,96,0.82);
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
+    background: transparent;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
 }
-.budget-table tbody tr,
-.planner-week-table tbody tr,
-.import-table tbody tr,
-.admin-table tbody tr { transition: background-color 0.12s ease; }
 .budget-table tbody tr:hover,
 .planner-week-table tbody tr:hover,
-.import-table tbody tr:hover { background: rgba(0,176,240,0.075); }
-.total-row { background: rgba(15,52,96,0.9) !important; }
+.import-table tbody tr:hover { background: var(--surface-soft); }
+.total-row { background: transparent !important; }
 
 .currency-input,
 .editable,
@@ -4028,31 +3990,37 @@ main { padding: 20px; }
     box-shadow: var(--focus-ring);
 }
 
-.accounts-grid,
-.projects-grid { gap: 16px; }
-.account-card,
-.project-card { padding: 16px 18px; }
+/* Small labels: sentence case instead of tracked-out capitals. */
 .account-bank,
 .summary-label,
 .accounts-section-title,
 .projects-toolbar .overview-sort-label,
 .tasks-toolbar-label,
-.files-row-head {
-    letter-spacing: 0.07em;
+.files-row-head,
+.detail-label,
+.charges-table th,
+.dashboard-card-label,
+.dashboard-chart-sub,
+.dashboard-digest-label {
+    text-transform: none;
+    letter-spacing: 0;
 }
+.accounts-section-title {
+    font-family: var(--serif);
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.accounts-grid,
+.projects-grid { gap: 16px; }
+.account-card,
+.project-card { padding: 16px 18px; }
 .account-balance,
 .account-balance-input,
 .summary-value,
-.dashboard-card-value { letter-spacing: -0.02em; }
+.dashboard-card-value { letter-spacing: -0.01em; }
 
-.week-strip {
-    padding: 10px 8px;
-    gap: 3px;
-}
-.strip-cell {
-    height: 22px;
-    border-radius: 5px;
-}
 .week-nav { padding: 10px 12px; }
 #week-select { border-radius: var(--radius-sm); }
 .planner-summary { gap: 10px; }
@@ -4061,42 +4029,36 @@ main { padding: 20px; }
 .detail-panel { background: rgba(0,0,0,0.12); }
 
 .projects-toolbar {
-    padding: 8px 0 18px;
+    padding: 0 0 20px;
     align-items: center;
 }
 .projects-title {
-    font-size: 1.24rem;
-    font-weight: 650;
-    letter-spacing: -0.015em;
+    font-family: var(--serif);
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
 }
 .project-card {
     position: relative;
     overflow: hidden;
-    min-height: 168px;
+    min-height: 160px;
 }
-.project-card::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 3px;
-    background: linear-gradient(180deg, var(--accent), var(--purple));
-    opacity: 0.85;
-}
-.project-card:hover { transform: translateY(-2px); }
 .project-card-name {
-    font-size: 1.04rem;
-    font-weight: 650;
+    font-size: 1.05rem;
+    font-weight: 600;
 }
 .project-card-desc { line-height: 1.5; }
 .project-card-progress-bar {
-    height: 7px;
-    background: rgba(42,58,94,0.9);
+    height: 6px;
+    background: var(--surface2);
 }
-.project-card-progress-fill { background: linear-gradient(90deg, var(--accent), var(--green)); }
+.project-card-progress-fill { background: var(--green); }
 .status-badge {
-    font-size: 0.68rem;
-    font-weight: 700;
-    border: 1px solid rgba(255,255,255,0.08);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+    border: none;
 }
 
 .tasks-header {
@@ -4104,64 +4066,47 @@ main { padding: 20px; }
     flex-wrap: wrap;
     padding-top: 2px;
 }
-.tasks-title { font-size: 1.08rem; font-weight: 650; }
 .tasks-add-row,
 .tasks-toolbar,
 .task-row {
     border-radius: var(--radius-md);
 }
 .tasks-toolbar {
-    background: rgba(22,33,62,0.45);
-    border: 1px solid rgba(42,58,94,0.55);
+    background: transparent;
+    border: 1px solid var(--border);
     padding: 10px 12px;
 }
 .tasks-add-row {
-    background: rgba(22,33,62,0.72);
-    border-color: rgba(0,176,240,0.22);
+    background: var(--surface);
+    border-color: var(--border);
 }
 .task-row {
-    background: rgba(22,33,62,0.82);
-    border-color: rgba(42,58,94,0.78);
+    background: var(--surface);
+    border-color: var(--border);
     padding: 10px 12px;
 }
 .task-row:hover {
-    border-color: var(--accent-line);
-    background: rgba(29,41,72,0.96);
+    border-color: color-mix(in srgb, var(--text-dim) 45%, var(--border));
+    background: var(--surface-raised);
 }
 .task-panel {
-    background: linear-gradient(180deg, var(--surface-raised), var(--surface));
-    border-left-color: var(--accent-line);
+    background: var(--surface);
+    border-left-color: var(--border);
 }
-.task-panel-head {
-    background: rgba(15,52,96,0.34);
-}
-.task-panel-foot { background: rgba(15,26,48,0.72); }
+.task-panel-head { background: var(--surface-raised); }
+.task-panel-foot { background: var(--bg); }
 
-.projects-subtabs,
-.view-tabs {
-    gap: 6px;
-    padding: 4px 4px 0;
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-}
-.projects-subtab.active,
-.view-tab.active,
-.sub-tab-btn.active,
-.tab-btn.active {
-    background: linear-gradient(180deg, rgba(0,176,240,0.13), var(--surface2));
-    box-shadow: 0 -1px 0 rgba(255,255,255,0.08) inset;
-}
-
-/* Dashboard card/digest styling now lives in the redesigned block above
-   (search for "Dashboard tab (Task 5.3) — visual redesign 2026-06"). */
 .files-row { transition: background-color 0.12s ease; }
-.files-row:hover { background: rgba(0,176,240,0.085); }
+.files-row:hover { background: var(--surface-soft); }
 
-.login-card {
-    background: linear-gradient(180deg, var(--surface-raised), var(--surface));
-    box-shadow: var(--shadow-md);
-}
+.login-card { background: var(--surface); }
+.login-card h1 { font-family: var(--serif); font-weight: 600; color: var(--text); }
 .google-btn { border-radius: var(--radius-sm); }
 .toast { box-shadow: var(--shadow-md); }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+}
 
 @media (max-width: 768px) {
     main { padding: 10px; }
@@ -4225,3 +4170,43 @@ main { padding: 20px; }
     .planner-week-table td,
     .planner-week-table th { font-size: 0.72rem; }
 }
+
+/* ── Layout fixes (theme 2026-12) ── */
+/* Finance sub-nav runs edge to edge under the header, like the Projects one. */
+.sub-nav { margin: -24px -24px 24px; }
+.year-bar { margin-bottom: 16px; }
+@media (max-width: 768px) {
+    .sub-nav,
+    .projects-subtabs { margin: -10px -10px 16px; padding: 0 10px; }
+}
+
+/* Planner week strip: 52 cells share the full width. */
+.week-strip { gap: 3px; padding: 10px 12px; }
+.strip-cell { flex: 1 1 0; min-width: 8px; height: 18px; border-radius: 3px; }
+.strip-cell:hover { transform: none; filter: brightness(1.3); }
+.today-btn { font-size: 0.86rem; color: var(--text); }
+
+/* Details: stacked section cards need breathing room; headers stay neutral. */
+#details-content { display: flex; flex-direction: column; gap: 16px; }
+.details-header { --section-tone: var(--text-dim); }
+
+/* Dashboard chart: keep the SVG at a readable scale. */
+.dashboard-chart { max-width: 560px; }
+.dashboard-bar-label { font-size: 8px; }
+.dashboard-bar-value { font-size: 9px; }
+.admin-title { color: var(--text); font-family: var(--serif); font-weight: 600; }
+
+/* Brass is for interaction only; informational tags use --info, status green. */
+.account-auto-tag,
+.charges-badge,
+.auto-badge { color: var(--info); background: color-mix(in srgb, var(--info) 14%, transparent); }
+.account-card-auto { border-color: color-mix(in srgb, var(--info) 35%, transparent); }
+.mapping-line-header,
+.notif-prefs-fieldset legend,
+.notif-prefs-head h2 { color: var(--text); }
+.status-active { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+.task-panel-subtasks-head h4,
+.task-panel-deps-head h4,
+.task-panel-activity h4,
+.task-panel-attachments h4 { color: var(--text); font-size: 0.95rem; }
+.acct-balance-input { color: var(--text); }

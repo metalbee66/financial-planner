@@ -161,7 +161,7 @@ const TEMPLATE = `
 <section id="import" class="tab-content">
     <div class="budget-container">
         <div class="section-card">
-            <h2 class="section-header" style="background:#2a2a3e;color:var(--text-dim);">Import Transactions</h2>
+            <h2 class="section-header">Import Transactions</h2>
             <div style="padding:20px;">
                 <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:16px;">
                     Upload a CSV statement from NAB, HSBC, ANZ, Westpac, or Bankwest.
@@ -175,11 +175,11 @@ const TEMPLATE = `
             </div>
         </div>
         <div class="section-card">
-            <h2 class="section-header" style="background:#1a2a1a;color:var(--accent);">Merchant Mappings</h2>
+            <h2 class="section-header">Merchant Mappings</h2>
             <div id="mappings-content" style="padding:16px;"></div>
         </div>
         <div class="section-card">
-            <h2 class="section-header" style="background:#1a2238;color:var(--accent);">Bank inbox</h2>
+            <h2 class="section-header">Bank inbox</h2>
             <div style="padding:16px;">
                 <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:12px;">
                     Transactions scraped from your bank logins land here automatically.
