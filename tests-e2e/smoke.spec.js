@@ -3845,8 +3845,15 @@ test.describe('v2.4 bank-api — HSBC inbox', () => {
     });
 
     test('GL-assign + Apply stores the hash so the row disappears from the inbox on reload', async ({ page }) => {
+        // Dated today (browser clock) so the transaction is always in the current finance year,
+        // whatever year the suite runs in. A fixed date stops applying once its year is archived.
+        const today = await page.evaluate(() => {
+            const d = new Date();
+            const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+            return `${d.getDate()} ${mon} ${d.getFullYear()}`;
+        });
         await seedBankInboxTransactions(page, [
-            inboxTxRow({ dateStr: '25 May 2026', amount: 12.5, details: 'COFFEE SHOP', account: 'hsbc-everyday', source: 'HSBC' }),
+            inboxTxRow({ dateStr: today, amount: 12.5, details: 'COFFEE SHOP', account: 'hsbc-everyday', source: 'HSBC' }),
         ]);
         await page.reload();
         await page.waitForSelector('#module-host', { state: 'attached' });
@@ -4168,6 +4175,12 @@ test.describe('Year rollover — storage + cutover', () => {
 
     test('budget save to an archived year is refused', async ({ page }) => {
         await page.clock.install({ time: BEFORE_CUTOVER });
+        // Drop the finance keys the beforeEach boot wrote (on the real clock), so this boot settles on 2026.
+        await page.evaluate(() => {
+            for (const k of Object.keys(localStorage)) {
+                if (k === 'finance_year' || k.startsWith('budget_') || k.startsWith('week_actuals_')) localStorage.removeItem(k);
+            }
+        });
         await rebootApp(page);
         const res = await page.evaluate(async () => {
             const { saveBudget, makeDefaultBudget } = await import('/js/data.js');
