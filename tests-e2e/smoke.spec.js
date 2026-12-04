@@ -3484,6 +3484,31 @@ test.describe('In-browser data-layer unit suite', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+test.describe('Year rollover — planner live view', () => {
+    test('balance edit saves the live state.budgetCY, not a stale reference', async ({ page }) => {
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]').click();
+        await expect(page.locator('#primary-acct-balance')).toBeVisible();
+        // Simulate the realtime listener reassigning state.budgetCY after the planner rendered
+        await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            const copy = JSON.parse(JSON.stringify(state.budgetCY));
+            copy.outgoings[0].name = 'ZZ Remote Edit';
+            state.budgetCY = copy;
+        });
+        const input = page.locator('#primary-acct-balance');
+        await input.fill('1234');
+        await input.blur();
+        const saved = await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            return JSON.parse(localStorage.getItem('budget_' + state.financeYear));
+        });
+        expect(saved.outgoings[0].name).toBe('ZZ Remote Edit');
+        expect(saved.primaryAccountBalance).toBe(1234);
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 test.describe('Phase 0 — Module shell regression', () => {
 
     test('both top-level tabs mount without console errors', async ({ page }) => {

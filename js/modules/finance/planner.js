@@ -26,6 +26,7 @@ const openChargeDetails = new Set();
 
 export function initPlanner(view) {
     activeView = view;
+    openChargeDetails.clear();
     weekDates = getWeekDates(view.year);
     // Only the CY has a "current" week; NY and archived years open on week 0.
     realCurrentWeek = view.mode === 'cy' ? getCurrentWeekIndex(view.year) : -1;
@@ -78,7 +79,7 @@ export function calcPaymentSchedule(item, weekDates) {
     if (!anyNonZero) return payments;
 
     switch (item.cycle) {
-        case 'Weekly':
+        case 'Weekly': // Weekly/Fortnightly intentionally stay at 52 slots: a 53rd week's payments are dropped (documented choice)
             for (let w = 0; w < 52; w++) {
                 if (weekDates[w] >= firstPay) payments[w] = amountAt(weekDates[w]);
             }

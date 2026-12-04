@@ -18,9 +18,13 @@ import { initPlanner, setupPlannerEditing } from './planner.js';
 import { renderAccountsTab, setupAccountsEditing } from './accounts.js';
 import { renderMappings, setupImport, renderBankInboxCard } from './import.js';
 
-// Planner view for the current year; actuals is the live state object so bank import stays consistent.
+// Planner view for the current year. budget/actuals are live getters so a realtime reassignment of
+// state.budgetCY (other device's edit) is never overwritten by a stale reference; actuals stays the
+// same object the bank import mutates.
 function cyPlannerView() {
-    return { mode: 'cy', year: state.financeYear, budget: state.budgetCY, actuals: state.weekActuals,
+    return { mode: 'cy', year: state.financeYear,
+        get budget() { return state.budgetCY; },
+        get actuals() { return state.weekActuals; },
         startBalance: state.budgetCY.primaryAccountBalance || 0 };
 }
 
