@@ -12,7 +12,7 @@
  */
 
 import { FIREBASE_CONFIG, ALLOWED_EMAILS } from './firebase-config.js';
-import { migrateOutgoing, migrateWeekActuals, makeDefaultBudget, getYearStart, loadWeekActualsFor, showPersistentNotice, DEFAULT_BANK_INBOX, sanitiseBankInbox } from './data.js';
+import { migrateOutgoing, migrateWeekActuals, migrateBudget, makeDefaultBudget, getYearStart, loadBudget, loadWeekActualsFor, showPersistentNotice, DEFAULT_BANK_INBOX, sanitiseBankInbox } from './data.js';
 import { FINANCE_YEAR_KEY, budgetKey, actualsKey, ensureFinanceYear, runCutover } from './modules/finance/years.js';
 import { DEFAULT_ACCOUNTS, migrateAccounts } from './modules/finance/accounts.js';
 // v2.0.2: DEFAULT_PM import removed; firebase-sync no longer reads or writes
@@ -214,6 +214,29 @@ export function makeFirebaseFinanceStore() {
             return moved;
         },
     };
+}
+
+/**
+ * Load one year's budget + actuals for the archive views. Signed in: the server copy (mirrored to
+ * localStorage). Otherwise localStorage. A failed read or a missing budget rejects: a stale local
+ * archive must never stand in for the server copy, or editing its actuals would overwrite it.
+ */
+export async function loadYear(year) {
+    let budget, actuals;
+    if (useFirebase && currentUser) {
+        const store = makeFirebaseFinanceStore();
+        const [b, a] = await Promise.all([store.get(budgetKey(year)), store.get(actualsKey(year))]);
+        if (!b) throw new Error(`No budget for ${year}`);
+        localStorage.setItem(budgetKey(year), JSON.stringify(b));
+        if (a) localStorage.setItem(actualsKey(year), JSON.stringify(a));
+        budget = migrateBudget(b);
+        actuals = migrateWeekActuals(a || {});
+    } else {
+        budget = loadBudget(year);
+        if (!budget) throw new Error(`No budget for ${year}`);
+        actuals = loadWeekActualsFor(year);
+    }
+    return { budget, actuals };
 }
 
 /** Live cutover: once the next planner year has started, advance the year and reload into it. */

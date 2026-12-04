@@ -101,6 +101,11 @@ nav { display: flex; gap: 4px; flex-wrap: wrap; }
 main { padding: 16px; max-width: 100%; }
 #module-host { padding: 0; }
 .module-content { padding: 16px; }
+.year-bar { max-width: 960px; margin: 0 auto 12px; display: flex; align-items: center; gap: 12px; }
+.year-picker { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 0.82rem; }
+.archive-banner { color: var(--orange); font-size: 0.85rem; }
+.planner-banner { margin: 0 0 8px; }
+.readonly-archive .add-item-bar { display: none; }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 

@@ -3487,7 +3487,7 @@ test.describe('In-browser data-layer unit suite', () => {
 test.describe('Year rollover — planner live view', () => {
     test('balance edit saves the live state.budgetCY, not a stale reference', async ({ page }) => {
         await page.locator('.top-nav-btn[data-module="finance"]').click();
-        await page.locator('.sub-tab-btn[data-sub-tab="planner"]').click();
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
         await expect(page.locator('#primary-acct-balance')).toBeVisible();
         // Simulate the realtime listener reassigning state.budgetCY after the planner rendered
         await page.evaluate(async () => {
@@ -4392,5 +4392,104 @@ test.describe('Year rollover — storage + cutover', () => {
             expect(writes.filter(w => FINANCE_KEY.test(w))).toEqual([]);
             expect(family.budget_2026).toEqual(b.budget_2026);
         });
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Year rollover — finance UI', () => {
+    // Pinned before the 2027 cutover so the seeded CY 2027 is not treated as already rolled.
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    // CY 2027 with 2026 archived and 2028 as NY. week_actuals_2026 carries a marker so edits are visible.
+    async function seedYears(page) {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        await page.evaluate(async () => {
+            const { makeDefaultBudget } = await import('/js/data.js');
+            for (const k of Object.keys(localStorage)) {
+                if (k === 'finance_year' || k.startsWith('budget_') || k.startsWith('week_actuals_')) localStorage.removeItem(k);
+            }
+            localStorage.setItem('finance_year', JSON.stringify({ current: 2027 }));
+            for (const y of [2026, 2027, 2028]) {
+                const b = makeDefaultBudget(y);
+                b.primaryAccountBalance = 20000 + y;
+                localStorage.setItem('budget_' + y, JSON.stringify(b));
+            }
+            localStorage.setItem('week_actuals_2026', JSON.stringify({ 0: { items: {}, contributions: {} } }));
+        });
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+    }
+
+    const readJson = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
+
+    test('tab labels follow finance_year', async ({ page }) => {
+        await seedYears(page);
+        await expect(page.locator('#module-finance .sub-tab-btn')).toHaveText(
+            ['Budget CY27', 'Budget NY28', 'Planner CY27', 'Planner NY28', 'Accounts', 'Import']);
+        await expect(page.locator('#budget-cy .income-header')).toHaveText('CY 2027 - Income');
+        await expect(page.locator('#budget-ny .income-header')).toHaveText('NY 2028 - Income');
+    });
+
+    test('Budget CY archive is read-only', async ({ page }) => {
+        await seedYears(page);
+        const input = page.locator('#budget-cy input.currency-input').first();
+        await expect(input).toBeEnabled();
+        await page.locator('#budget-cy select.year-picker').selectOption('2026');
+        await expect(page.locator('#budget-cy .archive-banner')).toHaveText('2026 — archived, read-only');
+        await expect(input).toBeDisabled();
+        await expect(page.locator('#budget-cy .add-item-bar').first()).toBeHidden();
+        await page.locator('#budget-cy select.year-picker').selectOption('2027');
+        await expect(page.locator('#budget-cy .archive-banner')).toHaveCount(0);
+        await expect(input).toBeEnabled();
+        await expect(page.locator('#budget-cy .add-item-bar').first()).toBeVisible();
+    });
+
+    test('Planner CY archive keeps actuals editable', async ({ page }) => {
+        await seedYears(page);
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+        await page.locator('#planner select.year-picker').selectOption('2026');
+        await expect(page.locator('#planner .archive-banner')).toHaveText('2026 — archived budget; actuals still editable');
+        await expect(page.locator('#primary-acct-balance')).toHaveCount(0);
+        const before27 = await page.evaluate(() => localStorage.getItem('week_actuals_2027'));
+        const input = page.locator('#planner .actual-input').first();
+        await input.fill('777');
+        await input.blur();
+        const wa = await readJson(page, 'week_actuals_2026');
+        const entries = [...Object.values(wa[0].items), ...Object.values(wa[0].contributions)];
+        expect(entries.some(e => e.actual === 777)).toBe(true);
+        expect(await page.evaluate(() => localStorage.getItem('week_actuals_2027'))).toBe(before27);
+    });
+
+    test('Planner NY is look-ahead', async ({ page }) => {
+        await seedYears(page);
+        await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+        await expect(page.locator('#planner')).toBeVisible();
+        await expect(page.locator('#planner .summary-value').first()).toBeVisible();
+        await expect(page.locator('#planner .actual-input')).toHaveCount(0);
+        await expect(page.locator('#primary-acct-balance')).toHaveCount(0);
+        await expect(page.locator('#planner select.year-picker')).toHaveCount(0);
+    });
+
+    test('Planner NY starts from CY projected end', async ({ page }) => {
+        await seedYears(page);
+        const expected = await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            const { getCurrentWeekIndex } = await import('/js/data.js');
+            const { projectEndBalance } = await import('/js/modules/finance/planner.js');
+            return projectEndBalance(state.budgetCY, state.weekActuals, state.financeYear, getCurrentWeekIndex(state.financeYear));
+        });
+        await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+        const digits = s => s.replace(/[^0-9.-]/g, '');
+        const text = await page.locator('#planner .summary-value').first().innerText();
+        expect(digits(text)).toBe(expected.toFixed(2));
+    });
+
+    test('a year that cannot be loaded keeps the current year on screen', async ({ page }) => {
+        await seedYears(page);
+        await page.evaluate(() => localStorage.removeItem('budget_2026'));
+        await page.locator('#budget-cy select.year-picker').selectOption('2026');
+        await expect(page.locator('#toast')).toContainText("Couldn't load 2026");
+        await expect(page.locator('#budget-cy select.year-picker')).toHaveValue('2027');
+        await expect(page.locator('#budget-cy .archive-banner')).toHaveCount(0);
     });
 });

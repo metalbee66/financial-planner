@@ -19,6 +19,15 @@ export function renderBudgetTab(data, prefix) {
     renderResidual(data, prefix);
 }
 
+/** Archived budgets render read-only: disable every control except the year picker (CSS hides the add bars via .readonly-archive). */
+export function setBudgetReadOnly(sectionId, on) {
+    const section = document.getElementById(sectionId);
+    section.classList.toggle('readonly-archive', on);
+    section.querySelectorAll('input, select, textarea, button').forEach(c => {
+        if (!c.classList.contains('year-picker')) c.disabled = on;
+    });
+}
+
 // ── Income (with expandable revisions) ──
 
 function renderIncome(data, pfx) {
