@@ -18,7 +18,7 @@ import {
 } from './data.js';
 import {
     initFirebase, getFirebaseAuth, setCurrentUser, signInWithGoogle, signOut,
-    showLoginScreen, showApp, initialSync, setupRealtimeListeners,
+    showLoginScreen, showApp, initialSync, setupRealtimeListeners, enableRealtimeRenders,
     registerRenderHooks, fbSave, deleteLegacyPMData,
 } from './firebase-sync.js';
 import { ALLOWED_EMAILS } from './firebase-config.js';
@@ -74,13 +74,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 document.getElementById('sign-out-btn').style.display = '';
                 showApp();
 
+                setupRealtimeListeners(); // before initialSync so both share one fetch
                 await initialSync();
                 maybeRunPMMigration();
                 maybeApplyBusinessTransformUpdate20260525();
                 maybeAddBusinessTransformExtras20260525();
                 maybeCleanupLegacyPMData();
                 bootModules();
-                setupRealtimeListeners();
+                enableRealtimeRenders();
             } else {
                 showLoginScreen();
             }

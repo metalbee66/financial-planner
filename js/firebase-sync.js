@@ -221,14 +221,30 @@ export async function fbLoad(key) {
     return null;
 }
 
+// Listeners attach before initialSync so its once() reads share the same
+// server fetch instead of downloading every key twice. Each listener's first
+// event is that same initial value, which initialSync already applies, so it
+// is skipped. Later events that land before the modules are mounted are held
+// and replayed by enableRealtimeRenders().
+let rendersEnabled = false;
+const heldEvents = new Map();
+
 function fbListen(key, callback) {
     if (useFirebase && currentUser) {
+        let isFirst = true;
         dbRef(key).on('value', (snap) => {
-            if (snap.exists()) {
-                callback(snap.val());
-            }
+            if (isFirst) { isFirst = false; return; }
+            if (!snap.exists()) return;
+            if (rendersEnabled) callback(snap.val());
+            else heldEvents.set(key, () => callback(snap.val()));
         });
     }
+}
+
+export function enableRealtimeRenders() {
+    rendersEnabled = true;
+    heldEvents.forEach(run => run());
+    heldEvents.clear();
 }
 
 export function setupRealtimeListeners() {
