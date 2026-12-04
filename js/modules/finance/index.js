@@ -344,8 +344,8 @@ export function mount(host) {
     });
 
     // Wire editing handlers
-    setupBudgetEditing('budget-cy', 'cy-', state.budgetCY, saveBudgetCY);
-    setupBudgetEditing('budget-ny', 'ny-', state.budgetNY, saveBudgetNY);
+    setupBudgetEditing('budget-cy', 'cy-', () => state.budgetCY, saveBudgetCY);
+    setupBudgetEditing('budget-ny', 'ny-', () => state.budgetNY, saveBudgetNY);
     setupPlannerEditing();
     setupAccountsEditing();
     setupImport();

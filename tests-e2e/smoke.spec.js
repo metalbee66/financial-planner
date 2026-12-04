@@ -3509,6 +3509,39 @@ test.describe('Year rollover — planner live view', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+test.describe('Budget tab — live budget after remote update', () => {
+    // Pinned before cutover so the clock never moves the finance year under the test.
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    for (const [label, sectionId, stateKey, yearOffset] of [['CY', 'budget-cy', 'budgetCY', 0], ['NY', 'budget-ny', 'budgetNY', 1]]) {
+        test(`${label}: an edit after a remote update keeps the remote change`, async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            await page.reload();
+            await page.locator('.top-nav-btn[data-module="finance"]').click();
+            await page.locator(`.sub-tab-btn[data-sub-tab="${sectionId}"]`).click();
+            const input = page.locator(`#${sectionId} input.currency-input[data-field="income"]`).first();
+            await expect(input).toBeVisible();
+            // Simulate the realtime listener reassigning the budget after it rendered
+            await page.evaluate(async (key) => {
+                const { state } = await import('/js/state.js');
+                const copy = JSON.parse(JSON.stringify(state[key]));
+                copy.outgoings[0].name = 'ZZ Remote Edit';
+                state[key] = copy;
+            }, stateKey);
+            await input.focus();
+            await input.fill('1234');
+            await input.blur();
+            const saved = await page.evaluate(async (off) => {
+                const { state } = await import('/js/state.js');
+                return JSON.parse(localStorage.getItem('budget_' + (state.financeYear + off)));
+            }, yearOffset);
+            expect(saved.outgoings[0].name).toBe('ZZ Remote Edit');
+            expect(JSON.stringify(saved.income)).toContain('1234');
+        });
+    }
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 test.describe('Phase 0 — Module shell regression', () => {
 
     test('both top-level tabs mount without console errors', async ({ page }) => {
