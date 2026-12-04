@@ -20,9 +20,9 @@ import { initPlanner, setupPlannerEditing, projectEndBalance } from './planner.j
 import { renderAccountsTab, setupAccountsEditing } from './accounts.js';
 import { renderMappings, setupImport, renderBankInboxCard } from './import.js';
 
-// Planner view for the current year. budget/actuals are live getters so a realtime reassignment of
-// state.budgetCY (other device's edit) is never overwritten by a stale reference; actuals stays the
-// same object the bank import mutates.
+// Planner view for the current year. budget/actuals are live getters, so the view always reads the current
+// state.budgetCY / state.weekActuals: a realtime reassignment of the budget (other device's edit) or the bank
+// import replacing state.weekActuals is never hidden behind, or overwritten from, a stale reference.
 function cyPlannerView() {
     return { mode: 'cy', year: state.financeYear,
         get budget() { return state.budgetCY; },
@@ -293,7 +293,7 @@ export function mount(host) {
             if (seq !== loadSeq) return;
             console.error('loadYear failed:', e);
             showToast(`Couldn't load ${year} from the server`);
-            plannerPicker.value = String(cy);
+            if (plannerPicker) plannerPicker.value = String(cy);
             showPlannerYear(cy);
         }
     }
@@ -318,6 +318,7 @@ export function mount(host) {
     // Sub-tab switching within the Finance module
     host.querySelectorAll('.sub-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
+            loadSeq++; // any tab activation (Planner NY included) supersedes a pending archive load
             host.querySelectorAll('.sub-tab-btn').forEach(b => b.classList.remove('active'));
             host.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
             btn.classList.add('active');

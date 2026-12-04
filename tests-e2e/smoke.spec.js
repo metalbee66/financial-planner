@@ -4201,6 +4201,7 @@ test.describe('Year rollover — storage + cutover', () => {
     // with the server value on a mismatch. The tree survives reloads (sessionStorage), as a server would.
     // `__fake.writes` lists every path written this page load, relative to the household.
     // `__fake.setAt(path, v)` writes as another browser would; `__fake.setConnected(v)` flips the connection;
+    // `__fake.hold = new Set([path])` delays reads of those full paths until `__fake.release()`;
     // `deny` lists household keys whose reads fail with permission_denied.
     function installFakeFirebase({ tree, connected, deny }) {
         const saved = sessionStorage.getItem('__fakeTree');
@@ -4238,8 +4239,15 @@ test.describe('Year rollover — storage + cutover', () => {
         }
         fake.setAt = setAt;
         fake.setConnected = v => { fake.connected = v; notify(); };
-        const read = path => new Promise((res, rej) => setTimeout(() =>
-            denied.has(path) ? rej(new Error('permission_denied')) : res(snap(getAt(path)))));
+        // Reads of paths in `fake.hold` wait until `fake.release()` (a slow server).
+        fake.hold = null;
+        const held = [];
+        fake.release = () => { fake.hold = null; held.splice(0).forEach(go => go()); };
+        const read = path => new Promise((res, rej) => {
+            const go = () => setTimeout(() =>
+                denied.has(path) ? rej(new Error('permission_denied')) : res(snap(getAt(path))));
+            if (fake.hold && fake.hold.has(path)) held.push(go); else go();
+        });
         const ref = path => ({
             on(ev, cb) { const v = getAt(path); listeners.push({ path, cb, last: JSON.stringify(v) }); setTimeout(() => cb(snap(v))); return cb; },
             off(ev, cb) { const i = listeners.findIndex(l => l.path === path && l.cb === cb); if (i >= 0) listeners.splice(i, 1); },
@@ -4404,6 +4412,49 @@ test.describe('Year rollover — storage + cutover', () => {
             const { family, writes } = await fakeState(page);
             expect(writes.filter(w => FINANCE_KEY.test(w))).toEqual([]);
             expect(family.budget_2026).toEqual(b.budget_2026);
+        });
+
+        test('server budget of the wrong shape or year: kept on the server, saves refused, notice shown', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const noOutgoings = { year: 2026, primaryAccountBalance: 42 };
+            const wrongYear = (await budgets(page, { x: 2028 })).x; // stored under budget_2027
+            await bootWithFake(page, { finance_year: { current: 2026 }, budget_2026: noOutgoings, budget_2027: wrongYear });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            await expect(page.getByRole('alert')).toHaveText(FAILED_MSG);
+            const res = await page.evaluate(async () => {
+                const d = await import('/js/data.js');
+                const { state } = await import('/js/state.js');
+                d.saveBudgetCY(state.budgetCY);
+                d.saveBudgetNY(state.budgetNY);
+                return {
+                    cy: d.saveBudget(state.financeYear, state.budgetCY),
+                    ny: d.saveBudget(state.financeYear + 1, state.budgetNY),
+                };
+            });
+            expect(res).toEqual({ cy: false, ny: false });
+            const { family, writes } = await fakeState(page);
+            expect(writes.filter(w => FINANCE_KEY.test(w))).toEqual([]);
+            expect(family.budget_2026).toEqual(noOutgoings);
+            expect(family.budget_2027).toEqual(wrongYear);
+        });
+
+        test('a slow archive load does not replace Planner NY', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const b = await budgets(page, { budget_2026: 2026, budget_2027: 2027, budget_2028: 2028 });
+            await bootWithFake(page, { finance_year: { current: 2027 }, ...b });
+            await page.locator('.top-nav-btn[data-module="finance"]').click();
+
+            await page.evaluate(() => { window.__fake.hold = new Set(['household/family/budget_2026']); });
+            await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+            await page.locator('#planner select.year-picker').selectOption('2026');
+            await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+            // Let the 2026 load finish after the switch to NY.
+            await page.evaluate(() => { window.__fake.release(); return new Promise(r => setTimeout(r, 200)); });
+
+            await expect(page.locator('#planner .archive-banner')).toHaveCount(0);
+            await expect(page.locator('#planner .actual-input')).toHaveCount(0);
+            await expect(page.locator('#planner select.year-picker')).toHaveCount(0);
         });
     });
 });

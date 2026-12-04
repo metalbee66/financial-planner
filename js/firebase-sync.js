@@ -477,11 +477,17 @@ async function createDefaultBudget(store, year) {
 
 /**
  * The budget to use for `year`: the server's if it is that year's, else the local one if it was loaded for that
- * year, else the default — so a wrong-year budget is never saved under this year's key. A budget with no `year`
- * field (old cy26 data copied verbatim by the migration) counts as matching.
+ * year, else the default. A budget with no `year` field (old cy26 data copied verbatim by the migration) counts
+ * as matching. A server copy that exists but is the wrong year or shape is never saved over: finance saves are
+ * blocked for the session (with the load-failed notice) and the substitute is only rendered.
  */
 function pickBudget(server, local, localMatches, year) {
     const isYear = b => b && b.outgoings && (b.year === undefined || b.year === year);
+    if (server != null && !isYear(server)) {
+        console.error(`Server budget for ${year} is the wrong year or shape; finance is read-only this session`);
+        state.financeSaveBlocked = true;
+        showPersistentNotice(FINANCE_LOAD_FAILED_MSG);
+    }
     const picked = isYear(server) ? server : (localMatches && isYear(local)) ? local : makeDefaultBudget(year);
     picked.outgoings.forEach(migrateOutgoing);
     return picked;
