@@ -2,8 +2,9 @@
  * Transaction import — parse CSV, present for review, assign to budget GL lines.
  */
 
-import { getWeekDates, fmtPlain, showToast, saveWeekActuals, sanitiseBankInbox } from '../../data.js';
-import { fbSave } from '../../firebase-sync.js';
+import { fmtPlain, showToast, saveWeekActualsFor, sanitiseBankInbox } from '../../data.js';
+import { fbSave, loadYear } from '../../firebase-sync.js';
+import { plannerYearOf, weekIndexInYear, FIRST_FINANCE_YEAR } from './years.js';
 import { state } from '../../state.js';
 
 export function loadGlMappings() {
@@ -321,15 +322,6 @@ function parseAmpDate(str) {
     }
 
     return null;
-}
-
-function getWeekIndex(date) {
-    const year = date.getFullYear();
-    const dates = getWeekDates(year);
-    for (let i = dates.length - 1; i >= 0; i--) {
-        if (date >= dates[i]) return i;
-    }
-    return 0;
 }
 
 /** Build grouped budget line options for the GL dropdown */
@@ -719,18 +711,20 @@ export function loadBankInboxIntoReview() {
     return pending.length;
 }
 
-/** Group assigned transactions by budget line and week */
-function groupByLineAndWeek(transactions) {
+/** Group assigned transactions by planner year, budget line and week */
+export function groupByYearLineAndWeek(transactions) {
     const groups = {};
 
     transactions.forEach(tx => {
         if (!tx.glLine || tx.glLine === '-- Ignore --' || tx.glLine === '-- Other --' || tx.isDuplicate) return;
-        const weekIdx = getWeekIndex(tx.date);
-        if (!groups[tx.glLine]) groups[tx.glLine] = {};
-        if (!groups[tx.glLine][weekIdx]) groups[tx.glLine][weekIdx] = { total: 0, charges: [] };
+        const year = plannerYearOf(tx.date);
+        const weekIdx = weekIndexInYear(tx.date, year);
+        if (!groups[year]) groups[year] = {};
+        if (!groups[year][tx.glLine]) groups[year][tx.glLine] = {};
+        if (!groups[year][tx.glLine][weekIdx]) groups[year][tx.glLine][weekIdx] = { total: 0, charges: [] };
         const sign = tx.isRefund ? -1 : 1;
-        groups[tx.glLine][weekIdx].total += tx.amount * sign;
-        groups[tx.glLine][weekIdx].charges.push(
+        groups[year][tx.glLine][weekIdx].total += tx.amount * sign;
+        groups[year][tx.glLine][weekIdx].charges.push(
             `${tx.dateStr} ${tx.merchant} ${tx.isRefund ? '+' : '-'}$${tx.amount.toFixed(2)}`
         );
     });
@@ -738,42 +732,51 @@ function groupByLineAndWeek(transactions) {
     return groups;
 }
 
-/** Apply grouped transactions to weekActuals and store hashes */
-export function applyToPlanner(transactions, weekActuals) {
-    const groups = groupByLineAndWeek(transactions);
+/**
+ * Apply assigned transactions to the per-year actuals in `actualsByYear`
+ * (pure: no saving, no hash storage). A transaction is applied only when its
+ * planner year is within FIRST_FINANCE_YEAR..cy AND present in actualsByYear;
+ * otherwise it counts as skipped and is left out of `appliedTxs`, so it is
+ * not hashed and comes back on the next import. `appliedTxs` is what the
+ * caller hashes once that year's actuals have saved (same rule as before:
+ * assigned, not duplicate, not '-- Ignore --').
+ */
+export function applyToPlanner(transactions, actualsByYear, cy) {
+    const usable = y => y >= FIRST_FINANCE_YEAR && y <= cy && !!actualsByYear[y];
+    const assigned = tx => !tx.isDuplicate && tx.glLine && tx.glLine !== '-- Ignore --';
+    const inScope = transactions.filter(tx => usable(plannerYearOf(tx.date)));
+    const groups = groupByYearLineAndWeek(inScope);
 
-    for (const [lineName, weeks] of Object.entries(groups)) {
-        for (const [weekIdx, data] of Object.entries(weeks)) {
-            const w = parseInt(weekIdx);
-            if (!weekActuals[w]) weekActuals[w] = { items: {}, contributions: {} };
-            if (!weekActuals[w].items) weekActuals[w].items = {};
+    for (const [year, lines] of Object.entries(groups)) {
+        const weekActuals = actualsByYear[year];
+        for (const [lineName, weeks] of Object.entries(lines)) {
+            for (const [weekIdx, data] of Object.entries(weeks)) {
+                const w = parseInt(weekIdx);
+                if (!weekActuals[w]) weekActuals[w] = { items: {}, contributions: {} };
+                if (!weekActuals[w].items) weekActuals[w].items = {};
 
-            const existing = weekActuals[w].items[lineName];
-            if (existing) {
-                // Merge with existing
-                existing.actual = data.total;
-                existing.status = 'adjusted';
-                existing.comment = data.charges.join('\n');
-            } else {
-                weekActuals[w].items[lineName] = {
-                    actual: data.total,
-                    status: 'adjusted',
-                    comment: data.charges.join('\n'),
-                };
+                const existing = weekActuals[w].items[lineName];
+                if (existing) {
+                    // Merge with existing
+                    existing.actual = data.total;
+                    existing.status = 'adjusted';
+                    existing.comment = data.charges.join('\n');
+                } else {
+                    weekActuals[w].items[lineName] = {
+                        actual: data.total,
+                        status: 'adjusted',
+                        comment: data.charges.join('\n'),
+                    };
+                }
             }
         }
     }
 
-    // Store transaction hashes to prevent future duplicates
-    const newHashes = new Set(state.storedTransactionHashes);
-    transactions.forEach(tx => {
-        if (!tx.isDuplicate && tx.glLine && tx.glLine !== '-- Ignore --') {
-            newHashes.add(txHash(tx));
-        }
-    });
-    saveStoredHashes(newHashes);
+    const appliedTxs = inScope.filter(assigned);
+    const applied = appliedTxs.filter(tx => tx.glLine !== '-- Other --').length;
+    const skipped = transactions.filter(tx => assigned(tx) && !usable(plannerYearOf(tx.date))).length;
 
-    return weekActuals;
+    return { actualsByYear, applied, skipped, appliedTxs };
 }
 
 // ── Editing wiring (moved from app.js during module-shell refactor) ──
@@ -908,7 +911,7 @@ export function setupImport() {
     };
 
     // Filter buttons + delete mapping + apply to planner
-    section.addEventListener('click', (e) => {
+    section.addEventListener('click', async (e) => {
         const filterBtn = e.target.closest('.import-filter-btn');
         if (filterBtn) {
             section.querySelectorAll('.import-filter-btn').forEach(b => b.classList.remove('active'));
@@ -935,11 +938,39 @@ export function setupImport() {
             if (unassigned.length > 0) {
                 if (!confirm(`${unassigned.length} transactions are still unassigned. Apply assigned ones anyway?`)) return;
             }
-            state.weekActuals = applyToPlanner(state.importedTransactions, state.weekActuals);
-            saveWeekActuals(state.weekActuals);
+            const cy = state.financeYear;
+            const txs = state.importedTransactions;
+            const actualsByYear = { [cy]: state.weekActuals };
+            const failedYears = [];
+            for (const y of Object.keys(groupByYearLineAndWeek(txs)).map(Number)) {
+                if (y === cy || y < FIRST_FINANCE_YEAR || y > cy) continue;
+                try {
+                    actualsByYear[y] = (await loadYear(y)).actuals;
+                } catch (err) {
+                    console.error('Import: could not load year', y, err);
+                    failedYears.push(y);
+                }
+            }
+            const res = applyToPlanner(txs, actualsByYear, cy);
+            // Hash only transactions whose year's actuals saved successfully.
+            const savedYears = new Set();
+            for (const y of Object.keys(actualsByYear).map(Number)) {
+                if (saveWeekActualsFor(y, actualsByYear[y])) savedYears.add(y);
+            }
+            const newHashes = new Set(state.storedTransactionHashes);
+            res.appliedTxs.forEach(tx => {
+                if (savedYears.has(plannerYearOf(tx.date))) newHashes.add(txHash(tx));
+            });
+            saveStoredHashes(newHashes);
             // Applied rows now have their txHash stored → drop out of the inbox count.
             renderBankInboxCard();
-            showToast('Applied to planner');
+            let msg = 'Applied to planner';
+            const failedCount = txs.filter(tx => !tx.isDuplicate && tx.glLine && tx.glLine !== '-- Ignore --' &&
+                failedYears.includes(plannerYearOf(tx.date))).length;
+            const outside = res.skipped - failedCount;
+            if (outside > 0) msg += ` — ${outside} transactions outside ${FIRST_FINANCE_YEAR}–${cy} not applied`;
+            if (failedYears.length) msg += ` — couldn't load ${failedYears.join(', ')}, its transactions were not applied`;
+            showToast(msg);
         }
     });
 }

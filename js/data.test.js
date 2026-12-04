@@ -17,7 +17,7 @@ import {
     isValidBalanceRecord,
 } from './data.js';
 
-import { parseHsbcCsv, parseAmpCsv, classifyAutoCategory, normalizeDetails } from './modules/finance/import.js';
+import { parseHsbcCsv, parseAmpCsv, classifyAutoCategory, normalizeDetails, groupByYearLineAndWeek, applyToPlanner } from './modules/finance/import.js';
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -385,6 +385,51 @@ test('parseHsbcCsv normalises NBSP separators in details', () => {
     truthy(rows[0].details.indexOf(NBSP) === -1, 'details should contain no NBSP');
     // and the normalised details still classify as a transfer
     eq(classifyAutoCategory(rows[0]), 'transfer');
+});
+
+// ── import by planner year ──
+
+function ptx(y, m, d, over = {}) {
+    const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return { glLine: 'Power', amount: 50, date: new Date(y, m - 1, d), dateStr, merchant: 'X', details: 'X', account: 'a', ...over };
+}
+
+test('groupByYearLineAndWeek: 2027-01-02 goes to 2026 week 51', () => {
+    const g = groupByYearLineAndWeek([ptx(2027, 1, 2)]);
+    eq(Object.keys(g), ['2026']);
+    eq(g[2026].Power[51].total, 50);
+});
+
+test('groupByYearLineAndWeek: 2027-01-04 goes to 2027 week 0', () => {
+    const g = groupByYearLineAndWeek([ptx(2027, 1, 4)]);
+    eq(Object.keys(g), ['2027']);
+    eq(g[2027].Power[0].total, 50);
+});
+
+test('applyToPlanner: future-year tx skipped and counted', () => {
+    const r = applyToPlanner([ptx(2027, 1, 5)], { 2026: {} }, 2026);
+    eq(r.skipped, 1); eq(r.applied, 0); eq(r.appliedTxs.length, 0);
+    falsy(2027 in r.actualsByYear, 'no 2027 actuals');
+});
+
+test('applyToPlanner: pre-2026 tx skipped', () => {
+    const r = applyToPlanner([ptx(2025, 6, 10)], { 2026: {} }, 2026);
+    eq(r.skipped, 1); eq(r.applied, 0); eq(r.appliedTxs.length, 0);
+    falsy(2025 in r.actualsByYear, 'no 2025 actuals');
+});
+
+test('applyToPlanner: files tx into archived and current year actuals', () => {
+    const a = ptx(2027, 1, 2), b = ptx(2027, 1, 4);
+    const r = applyToPlanner([a, b], { 2026: {}, 2027: {} }, 2027);
+    eq(r.applied, 2); eq(r.skipped, 0); eq(r.appliedTxs.length, 2);
+    eq(r.actualsByYear[2026][51].items.Power.actual, 50);
+    eq(r.actualsByYear[2027][0].items.Power.actual, 50);
+});
+
+test('applyToPlanner: year missing from actualsByYear (load failed) is skipped, not hashed', () => {
+    const r = applyToPlanner([ptx(2027, 1, 2), ptx(2027, 1, 4)], { 2027: {} }, 2027);
+    eq(r.applied, 1); eq(r.skipped, 1); eq(r.appliedTxs.length, 1);
+    falsy(2026 in r.actualsByYear, 'no 2026 actuals');
 });
 
 // ── Runner ──
