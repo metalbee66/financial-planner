@@ -21,7 +21,7 @@ const isEditable = () => activeView.mode !== 'ny';
 
 // Open charge-detail rows survive re-renders within the same week.
 // Keys: `${type}|${itemName}` (e.g. "items|Power", "contributions|Brad Regular").
-// Cleared by week change so each week starts collapsed.
+// Cleared on week change and on initPlanner (a new view), so each week starts collapsed.
 const openChargeDetails = new Set();
 
 export function initPlanner(view) {

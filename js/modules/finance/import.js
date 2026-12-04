@@ -734,12 +734,13 @@ export function groupByYearLineAndWeek(transactions) {
 
 /**
  * Apply assigned transactions to the per-year actuals in `actualsByYear`
- * (pure: no saving, no hash storage). A transaction is applied only when its
- * planner year is within FIRST_FINANCE_YEAR..cy AND present in actualsByYear;
- * otherwise it counts as skipped and is left out of `appliedTxs`, so it is
- * not hashed and comes back on the next import. `appliedTxs` is what the
- * caller hashes once that year's actuals have saved (same rule as before:
- * assigned, not duplicate, not '-- Ignore --').
+ * (mutates those objects; no saving, no hash storage). A transaction is
+ * applied only when its planner year is within FIRST_FINANCE_YEAR..cy AND
+ * present in actualsByYear. Assigned transactions outside that are counted
+ * per year in `skippedByYear` and left out of `appliedTxs`, so they are not
+ * hashed and come back on the next import. `appliedTxs` lists the in-scope
+ * transactions that `isAssignedTx` accepts ('-- Other --' included, though it
+ * writes no actual); the caller hashes them once their year's actuals have saved.
  */
 export function applyToPlanner(transactions, actualsByYear, cy) {
     const usable = y => y >= FIRST_FINANCE_YEAR && y <= cy && !!actualsByYear[y];
@@ -977,9 +978,7 @@ export function setupImport() {
             try {
                 const cy = state.financeYear;
                 const txs = state.importedTransactions;
-                // Apply onto a copy of CY so a refused save leaves state untouched.
-                const cyCopy = JSON.parse(JSON.stringify(state.weekActuals));
-                const actualsByYear = { [cy]: cyCopy };
+                const actualsByYear = {};
                 const failedLoadYears = [];
                 for (const y of archivedYearsToLoad(txs, cy)) {
                     try {
@@ -989,6 +988,10 @@ export function setupImport() {
                         failedLoadYears.push(y);
                     }
                 }
+                // Apply onto a copy of CY so a refused save leaves state untouched. Copied after the awaits
+                // above, so CY edits made while archived years loaded are kept.
+                const cyCopy = JSON.parse(JSON.stringify(state.weekActuals));
+                actualsByYear[cy] = cyCopy;
                 const res = applyToPlanner(txs, actualsByYear, cy);
                 // Save only touched years; hash only transactions whose year saved.
                 const touched = new Set(res.appliedTxs.map(tx => plannerYearOf(tx.date)));
