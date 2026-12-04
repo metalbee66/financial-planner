@@ -1,5 +1,21 @@
 # Family Planner — Changelog
 
+## v2.7 — 2026-12-05 — Year rollover (Budget/Planner CY + NY, automatic cutover, archived years)
+
+Finance data is now keyed by year instead of the hard-coded 2026/2027 pair, so the app rolls into 2027 without a code change.
+
+**Year keys.** Finance data lives under `budget_<year>` and `week_actuals_<year>`, plus a marker `finance_year = { current }`. The first boot copies the legacy `budget_cy26`, `budget_ny27` and `week_actuals_cy26` into the new keys. The legacy keys are read once and never written or deleted (delete them by hand once 2027 runs cleanly).
+
+**Automatic cutover** happens on the first planner Monday of the next year (Mon 4 Jan 2027 for 2026). It runs at boot, on window focus and hourly, using atomic `createIfAbsent` / `setField` / `casMarker` store ops so two browsers opening together cannot double-roll. The Firebase store throws when offline. If the year step fails, finance saves are blocked for the session and a notice tells the user to reload.
+
+**Planner NY** is look-ahead only and starts from CY's projected end balance. **Year pickers** on Budget CY and Planner CY open archived years: an archived budget is read-only, its actuals stay editable and save to `week_actuals_<year>`. Tab labels follow the year (`Budget CY26 | Budget NY27 | Planner CY26 | Planner NY27`).
+
+**Bank import** files each transaction under its planner year and week (1-3 Jan 2027 lands in 2026 week 51). Transactions outside `2026..cy` are skipped and not hashed; archived years are loaded and saved.
+
+**Boot cost.** In Firebase mode, boot now waits for a connection and adds about two sequential round trips before finance data renders.
+
+**Tests.** New `years.test.js` unit cases plus three `Year rollover - ...` Playwright describes.
+
 ## v2.6 — 2026-09-07 — Details module (per-person reference sheet)
 
 New top-level **Details** tab — the third module in the monolith alongside Finance and Projects (`app/js/modules/details/`, registered in `modules.js`). It holds per-person reference info for Brad, Diana, Phoebe and Lorelei as a stack of section cards, each a grid of fields (rows) × people (columns) with free-text cells. Default sections: **Sizing** (Shoe, Tops, Bottoms, Bra), **Health** (Doctor, Blood type, Allergies), **Identity** (D.O.B, Medicare, Passport, Private health).

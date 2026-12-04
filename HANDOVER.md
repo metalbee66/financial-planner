@@ -83,7 +83,7 @@ Worth carrying forward — three patterns added in the 2026-05-26 finance backlo
 
 `recomputeFromCharges(entry, weekIdx, itemName, type)` in `planner.js` is the helper that syncs `actual` + `status` whenever charges change; it also snaps `actual` back to `expected` and clears status to `pending` when charges drops to zero (deleting the last charge resets the row). Both add and delete event handlers call it; the status-button click path skips the actual-clobber when `bucket[itemName].charges.length > 0` (so manually flipping "confirmed" doesn't overwrite the derived total).
 
-**Data migration.** `migrateWeekActuals(weekActuals)` in `data.js` is called by `loadWeekActuals` (localStorage) AND by `firebase-sync.js` `initialSync` (`state.weekActuals = migrateWeekActuals(fbWA)`) to backfill `charges: []` on every existing entry. **There is no realtime listener for `week_actuals_cy26`** — never has been; peer edits still require a page reload. Pre-existing behaviour, not introduced or regressed by v2.3.
+**Data migration.** `migrateWeekActuals(weekActuals)` in `data.js` is called by `loadWeekActuals` (localStorage) AND by `firebase-sync.js` `initialSync` (`state.weekActuals = migrateWeekActuals(fbWA)`) to backfill `charges: []` on every existing entry. **There is no realtime listener for `week_actuals_<year>`** (called `week_actuals_cy26` when this was written) — never has been; peer edits still require a page reload. Pre-existing behaviour, not introduced or regressed by v2.3.
 
 **UI state across renders.** `openChargeDetails` is a module-level `Set<"${type}|${itemName}">` in `planner.js` tracking which charge-detail rows are open. The chevron-click handler toggles set membership and visibility; `buildChargesDetailRow` reads the set when rendering so detail rows stay open across the renderWeek calls that happen after each charge add/delete. The set is cleared in `onWeekChange` so navigating weeks always lands on collapsed rows. Detail rows live as a sibling `<tr class="planner-detail-row">` immediately following the main row; `nextElementSibling` is used to find the detail row from a chevron click — no key map needed.
 
@@ -296,6 +296,12 @@ This replaced the pre-Phase-0 cross-file globals. ES module bindings are read-on
   - `getEffectiveWeekly(item, date)` returns the correct rate for a given date
 - **contributionItems** is an array (auto-migrated from old flat object)
 - **weekActuals** stores per-week confirmed/adjusted values with comments
+- **Year keys (v2.7).** Finance data lives under `budget_<year>` and `week_actuals_<year>`, plus a marker `finance_year = { current }`. CY = marker year, NY = CY + 1. Helpers and the cutover live in `js/modules/finance/years.js` (`ensureFinanceYear`, `runCutover`, `rollBudgetToYear`, `plannerYearOf`).
+  - **Cutover** runs automatically on the first planner Monday of the next year (Mon 4 Jan 2027 for 2026), at boot, on window focus and hourly. It uses atomic store ops (`createIfAbsent` / `setField` / `casMarker`); the Firebase store throws when offline. If the year step fails, finance saves are blocked for the session and a notice asks for a reload.
+  - **Archived years** open from the year pickers on Budget CY and Planner CY. An archived budget is read-only; its actuals stay editable and save to `week_actuals_<year>`. Planner NY is look-ahead only (starts from CY's projected end balance).
+  - **Bank import** files each transaction under its planner year and week (1-3 Jan 2027 is 2026 week 51). Transactions outside `2026..cy` are skipped and not hashed.
+  - **Legacy keys, read once.** `budget_cy26`, `budget_ny27` and `week_actuals_cy26` are copied into the new keys on first boot and never written or deleted afterwards. Delete them by hand once 2027 runs cleanly (see `tasks/user-actions.md`).
+  - Firebase-mode boot waits for a connection and adds about two sequential round trips before finance data renders.
 
 ### Persistence
 - Save functions in `data.js` always call `fbSave(key, data)`
