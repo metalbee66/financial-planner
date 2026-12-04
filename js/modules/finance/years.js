@@ -62,7 +62,8 @@ function rollRevisions(item, yearStart, startIso) {
     let inForce = null;
     for (const r of revs) if (parseIso(r.fromDate) <= yearStart) inForce = r;
     if (!inForce) return revs;
-    return [{ ...inForce, fromDate: startIso }];
+    const future = revs.filter(r => parseIso(r.fromDate) > yearStart);
+    return [{ ...inForce, fromDate: startIso }, ...future];
 }
 
 /** Deep copy of `budget` with year = `year` and item dates/revisions moved into it. Never mutates input. */

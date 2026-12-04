@@ -77,6 +77,25 @@ test('rollBudgetToYear: all-future revisions are left unchanged', () => {
         firstPayment:'2026-01-05', weekly:100, revisions:[{ fromDate:'2027-06-01', weekly:120, reason:'a' }] }] };
     eq(rollBudgetToYear(b, 2027).outgoings[0].revisions, [{ fromDate:'2027-06-01', weekly:120, reason:'a' }]);
 });
+test('rollBudgetToYear: future-dated revisions survive the roll', () => {
+    const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [{ name:'P', cycle:'Monthly',
+        firstPayment:'2026-01-05', weekly:100, revisions:[
+            { fromDate:'2026-09-01', weekly:150, reason:'a' }, { fromDate:'2027-06-01', weekly:200, reason:'b' }] }] };
+    eq(rollBudgetToYear(b, 2027).outgoings[0].revisions,
+        [{ fromDate:'2027-01-04', weekly:150, reason:'a' }, { fromDate:'2027-06-01', weekly:200, reason:'b' }]);
+});
+test('rollBudgetToYear: rolling a mixed budget twice equals rolling once', () => {
+    const b = { year: 2026, income: [], bonuses: [], outgoings: [
+        { name:'Kids', cycle:'Weekly', firstPayment:'2026-02-05', weekly:1, revisions:[] },
+        { name:'Xmas', cycle:'Annually', firstPayment:'2026-11-30', weekly:1, revisions:[] },
+        { name:'P', cycle:'Monthly', firstPayment:'2026-01-05', weekly:100, revisions:[
+            { fromDate:'2026-03-01', weekly:120, reason:'a' }, { fromDate:'2026-09-01', weekly:150, reason:'b' },
+            { fromDate:'2027-06-01', weekly:200, reason:'c' }] }],
+        contributionItems: [{ name:'Pay', cycle:'Fortnightly', firstPayment:'2026-01-12', weekly:1, revisions:[] }] };
+    const once = rollBudgetToYear(b, 2027);
+    eq(once.outgoings[0].firstPayment, '2027-01-07');
+    eq(rollBudgetToYear(once, 2027), once);
+});
 
 // ── Runner ──
 
