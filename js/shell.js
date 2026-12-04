@@ -20,7 +20,9 @@ import {
     initFirebase, getFirebaseAuth, setCurrentUser, signInWithGoogle, signOut,
     showLoginScreen, showApp, initialSync, setupRealtimeListeners, enableRealtimeRenders,
     registerRenderHooks, fbSave, deleteLegacyPMData,
+    makeLocalFinanceStore, makeFirebaseFinanceStore, checkCutover, isUsingFirebase, currentUser,
 } from './firebase-sync.js';
+import { FIRST_FINANCE_YEAR, ensureFinanceYear, runCutover, plannerYearOf } from './modules/finance/years.js';
 import { ALLOWED_EMAILS } from './firebase-config.js';
 import { state } from './state.js';
 import { MODULES } from './modules.js';
@@ -47,6 +49,17 @@ import { renderDetailsTab } from './modules/details/index.js';
 registerRenderHooks({ renderBudgetTab, renderAccountsTab, renderProjectsTab, renderEmailQueueAdmin, renderBankInbox: renderBankInboxCard, renderDetailsTab });
 
 document.addEventListener('DOMContentLoaded', async () => {
+    // Settle the finance year on the localStorage mirror (one-off migration + cutover)
+    // so the loads below read that year's keys. initialSync repeats this on Firebase.
+    const localStore = makeLocalFinanceStore();
+    try {
+        state.financeYear = (await ensureFinanceYear(localStore, new Date())).year;
+        state.financeYear = await runCutover(localStore, state.financeYear, new Date());
+    } catch (e) {
+        console.error('Local finance year setup failed:', e);
+        state.financeYear = Math.max(FIRST_FINANCE_YEAR, plannerYearOf(new Date()));
+    }
+
     // Load from localStorage first (instant render before Firebase resolves)
     state.budgetCY = loadBudgetCY();
     state.budgetNY = loadBudgetNY();
@@ -250,4 +263,10 @@ function bootModules() {
             onActivateProjects: () => activateModule('projects'),
         });
     }
+
+    // Live cutover: the app may stay open past the start of the next planner year.
+    const checkNow = () => checkCutover(
+        isUsingFirebase() && currentUser ? makeFirebaseFinanceStore() : makeLocalFinanceStore());
+    window.addEventListener('focus', checkNow);
+    setInterval(checkNow, 60 * 60 * 1000);
 }

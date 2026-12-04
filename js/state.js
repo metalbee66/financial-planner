@@ -11,6 +11,8 @@
  */
 
 export const state = {
+    // Current finance year (CY); NY is financeYear + 1. Set at boot from `finance_year`.
+    financeYear: null,
     budgetCY: null,
     budgetNY: null,
     weekActuals: {},

@@ -4042,3 +4042,237 @@ test.describe('v2.4 bank-api — auto-populated balances', () => {
         await expect(totalAssets).toHaveText(/^\$\s*901,000\.00$/);
     });
 });
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Year rollover — storage + cutover', () => {
+    const LEGACY = ['budget_cy26', 'budget_ny27', 'week_actuals_cy26'];
+
+    // Swap this origin's finance keys for the pre-rollover legacy ones (built in-page from makeDefaultBudget).
+    // The NY copy carries 2026 dates, as if Brad had copied CY into it, so the migration must roll it.
+    // Drops finance_year (written by the beforeEach boot) so the next boot migrates. Returns the seeded JSON.
+    async function seedLegacy(page) {
+        return page.evaluate(async () => {
+            const { makeDefaultBudget } = await import('/js/data.js');
+            const cy = makeDefaultBudget(2026);
+            cy.primaryAccountBalance = 12345.67;
+            const ny = { ...makeDefaultBudget(2026), year: 2027 };
+            const wa = { 3: { items: { Groceries: { actual: 99, status: 'adjusted', comment: '', charges: [] } }, contributions: {} } };
+            for (const k of Object.keys(localStorage)) {
+                if (k === 'finance_year' || k.startsWith('budget_') || k.startsWith('week_actuals_')) localStorage.removeItem(k);
+            }
+            localStorage.setItem('budget_cy26', JSON.stringify(cy));
+            localStorage.setItem('budget_ny27', JSON.stringify(ny));
+            localStorage.setItem('week_actuals_cy26', JSON.stringify(wa));
+            return { budget_cy26: localStorage.getItem('budget_cy26'), budget_ny27: localStorage.getItem('budget_ny27'), week_actuals_cy26: localStorage.getItem('week_actuals_cy26') };
+        });
+    }
+
+    const readKeys = (page, keys) => page.evaluate(ks => Object.fromEntries(ks.map(k => [k, JSON.parse(localStorage.getItem(k))])), keys);
+    const rawKeys = (page, keys) => page.evaluate(ks => Object.fromEntries(ks.map(k => [k, localStorage.getItem(k)])), keys);
+
+    async function rebootApp(page) {
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+    }
+
+    test('migration: legacy keys → finance_year 2026 + budget_2026/2027 + week_actuals_2026, legacy keys unchanged', async ({ page }) => {
+        const seeded = await seedLegacy(page);
+        await rebootApp(page);
+
+        const got = await readKeys(page, ['finance_year', 'budget_2026', 'budget_2027', 'week_actuals_2026']);
+        expect(got.finance_year).toEqual({ current: 2026 });
+        expect(got.budget_2026).toEqual(JSON.parse(seeded.budget_cy26));
+        const expectedNY = await page.evaluate(async (ny) => (await import('/js/modules/finance/years.js')).rollBudgetToYear(JSON.parse(ny), 2027), seeded.budget_ny27);
+        expect(got.budget_2027).toEqual(expectedNY);
+        expect(got.budget_2027.outgoings.find(o => o.name === 'Holiday Fund').firstPayment).toBe('2027-08-31');
+        expect(got.week_actuals_2026).toEqual(JSON.parse(seeded.week_actuals_cy26));
+        expect(await rawKeys(page, LEGACY)).toEqual(seeded);
+    });
+
+    test('cutover at boot: clock 2027-01-04 09:00 → finance_year 2027, budget_2028 exists, budget_2026 unchanged', async ({ page }) => {
+        await page.clock.install({ time: new Date('2027-01-04T09:00:00') });
+        const seeded = await seedLegacy(page);
+        await rebootApp(page);
+
+        const got = await readKeys(page, ['finance_year', 'budget_2026', 'budget_2027', 'budget_2028']);
+        expect(got.finance_year).toEqual({ current: 2027 });
+        expect(got.budget_2028).not.toBeNull();
+        expect(got.budget_2028.year).toBe(2028);
+        expect(got.budget_2026).toEqual(JSON.parse(seeded.budget_cy26));
+        // The new CY starts from where the old one ended.
+        expect(got.budget_2027.primaryAccountBalance).toBe(12345.67);
+        expect(await rawKeys(page, LEGACY)).toEqual(seeded);
+    });
+
+    test('cutover while open: clock 2027-01-03 23:30, then fastForward 2h + window focus → finance_year 2027', async ({ page }) => {
+        await page.clock.install({ time: new Date('2027-01-03T23:30:00') });
+        await seedLegacy(page);
+        await rebootApp(page);
+        expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2026 });
+
+        // The hourly timer may already have run the cutover and reloaded during fastForward.
+        await page.clock.fastForward('02:00:00');
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+            .catch(e => { if (!/context was destroyed/.test(e.message)) throw e; });
+
+        // checkCutover reloads the page once the marker has moved.
+        await expect.poll(async () => {
+            try { return (await readKeys(page, ['finance_year'])).finance_year; } catch { return null; }
+        }).toEqual({ current: 2027 });
+        await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+        expect((await readKeys(page, ['budget_2028'])).budget_2028).not.toBeNull();
+    });
+
+    test('budget save to an archived year is refused', async ({ page }) => {
+        const res = await page.evaluate(async () => {
+            const { saveBudget, makeDefaultBudget } = await import('/js/data.js');
+            return {
+                archived: saveBudget(2025, makeDefaultBudget(2025)),
+                current: saveBudget(2026, makeDefaultBudget(2026)),
+            };
+        });
+        expect(res.archived).toBe(false);
+        expect(res.current).toBe(true);
+        const got = await rawKeys(page, ['budget_2025', 'budget_2026']);
+        expect(got.budget_2025).toBeNull();
+        expect(got.budget_2026).not.toBeNull();
+    });
+
+    // The real SDK is blocked, so the Firebase adapter runs against this in-page fake. Like RTDB, a
+    // transaction's first run sees the local cache (null unless something listens there) and reruns
+    // with the server value on a mismatch. `__fake.writes` lists every path written, relative to the household.
+    function installFakeFirebase({ tree, connected }) {
+        const fake = window.__fake = { tree, writes: [], connected };
+        const listeners = [];
+        const segs = p => p.split('/').filter(Boolean);
+        const clone = v => (v === undefined || v === null ? null : JSON.parse(JSON.stringify(v)));
+        const isEmpty = v => v === null || (typeof v === 'object' && Object.keys(v).length === 0);
+        function getAt(path) {
+            if (path === '.info/connected') return fake.connected;
+            let n = fake.tree;
+            for (const s of segs(path)) {
+                if (n === null || typeof n !== 'object' || !(s in n)) return null;
+                n = n[s];
+            }
+            return isEmpty(n) ? null : clone(n);
+        }
+        const snap = v => ({ exists: () => v !== null, val: () => clone(v) });
+        function setAt(path, v) {
+            fake.writes.push(path.replace(/^household\/family\//, ''));
+            const ss = segs(path);
+            let n = fake.tree;
+            for (const s of ss.slice(0, -1)) { if (!n[s] || typeof n[s] !== 'object') n[s] = {}; n = n[s]; }
+            const last = ss[ss.length - 1];
+            if (isEmpty(clone(v))) delete n[last]; else n[last] = clone(v);
+            for (const l of listeners) {
+                const cur = getAt(l.path), j = JSON.stringify(cur);
+                if (j !== l.last) { l.last = j; setTimeout(() => l.cb(snap(cur))); }
+            }
+        }
+        const ref = path => ({
+            on(ev, cb) { const v = getAt(path); listeners.push({ path, cb, last: JSON.stringify(v) }); setTimeout(() => cb(snap(v))); return cb; },
+            off(ev, cb) { const i = listeners.findIndex(l => l.path === path && l.cb === cb); if (i >= 0) listeners.splice(i, 1); },
+            once() { return new Promise(r => setTimeout(() => r(snap(getAt(path))))); },
+            get() { return this.once(); },
+            set(v) { setAt(path, v); return Promise.resolve(); },
+            remove() { setAt(path, null); return Promise.resolve(); },
+            async transaction(fn) {
+                let input = listeners.some(l => l.path === path) ? getAt(path) : null;
+                for (;;) {
+                    await null;
+                    const out = fn(clone(input));
+                    if (out === undefined) return { committed: false, snapshot: snap(getAt(path)) };
+                    const server = getAt(path);
+                    if (JSON.stringify(server) !== JSON.stringify(input)) { input = server; continue; }
+                    setAt(path, out);
+                    return { committed: true, snapshot: snap(getAt(path)) };
+                }
+            },
+        });
+        const auth = () => ({
+            onAuthStateChanged(cb) { import('/js/firebase-config.js').then(m => cb({ email: m.ALLOWED_EMAILS[0] })); },
+            signOut() { return Promise.resolve(); },
+        });
+        auth.GoogleAuthProvider = function () {};
+        window.firebase = { initializeApp: () => ({}), database: () => ({ ref }), auth };
+    }
+
+    test.describe('Firebase adapter (fake RTDB)', () => {
+        // Keys only the "push defaults" branch writes at boot.
+        const DEFAULTS_ONLY = ['gl_mappings', 'bank_inbox'];
+
+        async function budgets(page, spec) {
+            return page.evaluate(async (spec) => {
+                const { makeDefaultBudget } = await import('/js/data.js');
+                return Object.fromEntries(Object.entries(spec).map(([k, y]) => {
+                    const b = makeDefaultBudget(y);
+                    b.primaryAccountBalance = 1000 * y + 0.5;
+                    return [k, b];
+                }));
+            }, spec);
+        }
+        // Seeds `details` too, else initialSync's (pre-existing) Details seeding writes it.
+        async function bootWithFake(page, family, { connected = true } = {}) {
+            const details = await page.evaluate(async () => (await import('/js/modules/details/data.js')).sanitiseDetails(null));
+            await page.addInitScript(installFakeFirebase, { tree: { household: { family: { details, ...family } } }, connected });
+            await page.reload();
+        }
+        const fakeState = page => page.evaluate(() => ({ family: window.__fake.tree.household.family, writes: window.__fake.writes }));
+
+        test('migrates the legacy keys on the server, writes nothing else', async ({ page }) => {
+            const b = await budgets(page, { budget_cy26: 2026, budget_ny27: 2027 });
+            const wa = { 3: { items: { Groceries: { actual: 99, status: 'adjusted', comment: '', charges: [] } }, contributions: {} } };
+            await bootWithFake(page, { ...b, week_actuals_cy26: wa });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            expect(family.finance_year).toEqual({ current: 2026 });
+            expect(family.budget_2026).toEqual(b.budget_cy26);
+            expect(family.budget_2027).toEqual(b.budget_ny27);
+            expect(family.week_actuals_2026).toEqual(wa);
+            expect(family.budget_cy26).toEqual(b.budget_cy26);
+            expect([...new Set(writes)].sort()).toEqual(['budget_2026', 'budget_2027', 'finance_year', 'week_actuals_2026']);
+            expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2026 });
+        });
+
+        test('existing household missing budget_<cy+1>: writes that default only, never the defaults branch', async ({ page }) => {
+            const b = await budgets(page, { budget_2026: 2026 });
+            await bootWithFake(page, { finance_year: { current: 2026 }, ...b });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            const def2027 = await page.evaluate(async () => (await import('/js/data.js')).makeDefaultBudget(2027));
+            expect(family.budget_2027).toEqual(def2027);
+            expect(family.budget_2026).toEqual(b.budget_2026);
+            expect(writes).toEqual(['budget_2027']);
+        });
+
+        test('cutover at boot: marker moves by transaction, balance carried, no legacy or default writes', async ({ page }) => {
+            await page.clock.install({ time: new Date('2027-01-04T09:00:00') });
+            const b = await budgets(page, { budget_2026: 2026, budget_2027: 2027 });
+            await bootWithFake(page, { finance_year: { current: 2026 }, ...b });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            expect(family.finance_year).toEqual({ current: 2027 });
+            expect(family.budget_2028.year).toBe(2028);
+            expect(family.budget_2027.primaryAccountBalance).toBe(b.budget_2026.primaryAccountBalance);
+            expect(family.budget_2026).toEqual(b.budget_2026);
+            expect(writes.filter(w => w.startsWith('budget_cy') || w.startsWith('budget_ny') || w.includes('_cy26') || DEFAULTS_ONLY.includes(w))).toEqual([]);
+            expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2027 });
+        });
+
+        test('not connected: renders from local state and writes nothing', async ({ page }) => {
+            await page.clock.install();
+            const b = await budgets(page, { budget_cy26: 2026, budget_ny27: 2027 });
+            await bootWithFake(page, { ...b }, { connected: false });
+            await page.waitForFunction(() => window.__fake);
+            await page.clock.fastForward('00:15');
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            expect(writes).toEqual([]);
+            expect(Object.keys(family).sort()).toEqual(['budget_cy26', 'budget_ny27', 'details']);
+        });
+    });
+});

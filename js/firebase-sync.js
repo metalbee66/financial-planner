@@ -12,7 +12,8 @@
  */
 
 import { FIREBASE_CONFIG, ALLOWED_EMAILS } from './firebase-config.js';
-import { migrateOutgoing, migrateWeekActuals, DEFAULT_CY, DEFAULT_NY, DEFAULT_BANK_INBOX, sanitiseBankInbox } from './data.js';
+import { migrateOutgoing, migrateWeekActuals, makeDefaultBudget, getYearStart, loadWeekActualsFor, DEFAULT_BANK_INBOX, sanitiseBankInbox } from './data.js';
+import { FINANCE_YEAR_KEY, budgetKey, actualsKey, ensureFinanceYear, runCutover } from './modules/finance/years.js';
 import { DEFAULT_ACCOUNTS, migrateAccounts } from './modules/finance/accounts.js';
 // v2.0.2: DEFAULT_PM import removed; firebase-sync no longer reads or writes
 // the legacy `pm_dlbooks` key.
@@ -134,6 +135,102 @@ export function fbSave(key, data) {
     localStorage.setItem(key, JSON.stringify(data));
 }
 
+// ── Finance year stores (the FinanceStore interface in modules/finance/years.js) ──
+
+function readLocalJson(key) {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : JSON.parse(raw); // a corrupt value throws: never read an error as "absent"
+}
+
+/** FinanceStore over localStorage only. Never touches Firebase. */
+export function makeLocalFinanceStore() {
+    return {
+        async get(key) { return readLocalJson(key); },
+        async createIfAbsent(key, value) {
+            if (localStorage.getItem(key) !== null) return false;
+            localStorage.setItem(key, JSON.stringify(value));
+            return true;
+        },
+        async setField(key, field, value) {
+            localStorage.setItem(key, JSON.stringify({ ...readLocalJson(key), [field]: value }));
+        },
+        async casMarker(expected, next) {
+            const m = readLocalJson(FINANCE_YEAR_KEY);
+            if ((m ? m.current : null) !== expected) return false;
+            localStorage.setItem(FINANCE_YEAR_KEY, JSON.stringify({ current: next }));
+            return true;
+        },
+    };
+}
+
+/** Throw unless the client is connected right now, so no cutover write is ever queued offline. */
+async function assertConnected() {
+    const snap = await firebaseDb.ref('.info/connected').once('value');
+    if (snap.val() !== true) throw new Error('Firebase not connected');
+}
+
+/** Resolve once `.info/connected` is true, or after timeoutMs (the store ops then throw). */
+function whenConnected(timeoutMs) {
+    return new Promise(resolve => {
+        const ref = firebaseDb.ref('.info/connected');
+        const done = () => { clearTimeout(timer); ref.off('value', onValue); resolve(); };
+        const onValue = snap => { if (snap.val() === true) done(); };
+        const timer = setTimeout(done, timeoutMs);
+        ref.on('value', onValue);
+    });
+}
+
+/** FinanceStore over Firebase RTDB (server-authoritative). Successful writes are mirrored to localStorage. */
+export function makeFirebaseFinanceStore() {
+    return {
+        async get(key) {
+            await assertConnected();
+            const snap = await dbRef(key).get(); // errors propagate: never read an error as "absent"
+            return snap.exists() ? snap.val() : null;
+        },
+        async createIfAbsent(key, value) {
+            await assertConnected();
+            // A non-null cur means the key exists (keys are never deleted), so aborting on it is safe.
+            const res = await dbRef(key).transaction(cur => (cur === null ? value : undefined), undefined, false);
+            if (res.committed) localStorage.setItem(key, JSON.stringify(value));
+            return res.committed;
+        },
+        async setField(key, field, value) {
+            await assertConnected();
+            await dbRef(key + '/' + field).set(value);
+            const local = localStorage.getItem(key);
+            if (local !== null) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(local), [field]: value }));
+        },
+        async casMarker(expected, next) {
+            await assertConnected();
+            let matched = false;
+            // The first call may see a stale local cache (often null). Returning `undefined` there would abort
+            // without asking the server, so on a mismatch write `cur` back unchanged: the server then either
+            // confirms it (no change) or reruns this with the real value.
+            const res = await dbRef(FINANCE_YEAR_KEY).transaction(cur => {
+                matched = ((cur && cur.current) ?? null) === expected;
+                return matched ? { current: next } : cur;
+            }, undefined, false);
+            const moved = res.committed && matched;
+            if (moved) localStorage.setItem(FINANCE_YEAR_KEY, JSON.stringify({ current: next }));
+            return moved;
+        },
+    };
+}
+
+/** Live cutover: once the next planner year has started, advance the year and reload into it. */
+export async function checkCutover(store) {
+    const cy = state.financeYear;
+    if (cy === null || new Date() < getYearStart(cy + 1)) return;
+    try {
+        await runCutover(store, cy, new Date());
+    } catch (e) {
+        console.error('Finance cutover failed; will retry:', e);
+        return;
+    }
+    location.reload();
+}
+
 /**
  * Write one email-queue entry under /household/family/email_queue/{id} for the
  * n8n drainer (plan §6.3). Always mirrors to a localStorage `email_queue` map
@@ -247,8 +344,9 @@ export function enableRealtimeRenders() {
     heldEvents.clear();
 }
 
-export function setupRealtimeListeners() {
-    fbListen('budget_cy26', (data) => {
+/** Finance listeners need the year, so initialSync registers them once it is known. */
+function setupFinanceListeners(cy) {
+    fbListen(budgetKey(cy), (data) => {
         if (data && data.outgoings) {
             data.outgoings.forEach(migrateOutgoing);
             state.budgetCY = data;
@@ -256,7 +354,7 @@ export function setupRealtimeListeners() {
         }
     });
 
-    fbListen('budget_ny27', (data) => {
+    fbListen(budgetKey(cy + 1), (data) => {
         if (data && data.outgoings) {
             data.outgoings.forEach(migrateOutgoing);
             state.budgetNY = data;
@@ -264,6 +362,13 @@ export function setupRealtimeListeners() {
         }
     });
 
+    // Another browser ran the cutover: follow it into the new year.
+    fbListen(FINANCE_YEAR_KEY, (v) => {
+        if (v?.current !== state.financeYear) location.reload();
+    });
+}
+
+export function setupRealtimeListeners() {
     fbListen('accounts_data', (data) => {
         if (data && data.banking) {
             state.accountsData = migrateAccounts(data);
@@ -339,28 +444,59 @@ export function setupRealtimeListeners() {
     });
 }
 
-/** Initial sync: push defaults to Firebase if empty, or load from Firebase */
+const CONNECT_WAIT_MS = 10000;
+
+async function createDefaultBudget(store, year) {
+    await store.createIfAbsent(budgetKey(year), makeDefaultBudget(year));
+    return store.get(budgetKey(year));
+}
+
+/**
+ * Initial sync: settle the finance year (migration + cutover), then load from Firebase,
+ * or push defaults when this is a brand-new household (`fresh`).
+ * If the finance year step fails, nothing is written: the app keeps the local state.
+ */
 export async function initialSync() {
     console.log('Starting initial sync...');
 
-    // Fetch every key in parallel — sequential awaits cost one database
-    // round trip each (~200ms to asia-southeast1), all before first render.
-    const [fbCY, fbNY, fbWA, fbAcct, fbGl, fbEq, fbInbox, fbProjects, fbDetails] = await Promise.all([
-        'budget_cy26', 'budget_ny27', 'week_actuals_cy26', 'accounts_data', 'gl_mappings',
-        'email_queue', 'bank_inbox', 'projects', 'details',
+    // Keys that don't depend on the finance year start loading now, in parallel —
+    // sequential awaits cost one database round trip each (~200ms to asia-southeast1).
+    const othersLoaded = Promise.all([
+        'accounts_data', 'gl_mappings', 'email_queue', 'bank_inbox', 'projects', 'details',
     ].map(fbLoad));
 
-    if (fbCY && fbCY.outgoings && fbCY.outgoings.length > 0) {
-        // Firebase has valid data — use it
-        state.budgetCY = fbCY;
-        state.budgetCY.outgoings.forEach(migrateOutgoing);
+    const fbStore = makeFirebaseFinanceStore();
+    let year, fresh, fbCY, fbNY, fbWA;
+    try {
+        await whenConnected(CONNECT_WAIT_MS);
+        ({ year, fresh } = await ensureFinanceYear(fbStore, new Date()));
+        year = await runCutover(fbStore, year, new Date());
+        [fbCY, fbNY, fbWA] = await Promise.all(
+            [budgetKey(year), budgetKey(year + 1), actualsKey(year)].map(k => fbStore.get(k)));
+        if (!fresh) {
+            // Existing household with a budget key missing: create the default for that key only.
+            if (fbCY === null) fbCY = await createDefaultBudget(fbStore, year);
+            if (fbNY === null) fbNY = await createDefaultBudget(fbStore, year + 1);
+        }
+    } catch (e) {
+        console.error('Finance year setup failed; showing local data, no writes this sync:', e);
+        return;
+    }
+    const [fbAcct, fbGl, fbEq, fbInbox, fbProjects, fbDetails] = await othersLoaded;
+    state.financeYear = year;
+
+    if (!fresh) {
+        if (fbCY && fbCY.outgoings) {
+            state.budgetCY = fbCY;
+            state.budgetCY.outgoings.forEach(migrateOutgoing);
+        }
 
         if (fbNY && fbNY.outgoings) {
             state.budgetNY = fbNY;
             state.budgetNY.outgoings.forEach(migrateOutgoing);
         }
 
-        if (fbWA) state.weekActuals = migrateWeekActuals(fbWA);
+        state.weekActuals = fbWA ? migrateWeekActuals(fbWA) : loadWeekActualsFor(year);
 
         if (fbAcct && fbAcct.banking) {
             const migrated = migrateAccounts(fbAcct);
@@ -420,23 +556,21 @@ export async function initialSync() {
 
         console.log('Data loaded from Firebase.');
     } else {
-        // Firebase is empty — push defaults
-        console.log('Firebase empty, pushing default data...');
+        // Brand-new household (ensureFinanceYear said fresh) — push defaults
+        console.log('New household, pushing default data...');
         // Ensure we have good defaults
-        if (!state.budgetCY || !state.budgetCY.outgoings || state.budgetCY.outgoings.length === 0) {
-            state.budgetCY = JSON.parse(JSON.stringify(DEFAULT_CY));
+        if (!state.budgetCY || !state.budgetCY.outgoings || state.budgetCY.outgoings.length === 0 || state.budgetCY.year !== year) {
+            state.budgetCY = makeDefaultBudget(year);
             state.budgetCY.outgoings.forEach(migrateOutgoing);
         }
-        if (!state.budgetNY || !state.budgetNY.outgoings || state.budgetNY.outgoings.length === 0) {
-            state.budgetNY = JSON.parse(JSON.stringify(DEFAULT_NY));
+        if (!state.budgetNY || !state.budgetNY.outgoings || state.budgetNY.outgoings.length === 0 || state.budgetNY.year !== year + 1) {
+            state.budgetNY = makeDefaultBudget(year + 1);
             state.budgetNY.outgoings.forEach(migrateOutgoing);
         }
         if (!state.accountsData || !state.accountsData.banking) {
             state.accountsData = JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS));
         }
-        if (!state.weekActuals || typeof state.weekActuals !== 'object') {
-            state.weekActuals = {};
-        }
+        state.weekActuals = loadWeekActualsFor(year);
         // v2.0.2: pm_dlbooks defaulting + push removed. The legacy module is
         // retired; fresh installs shouldn't reintroduce demo PM data.
         if (!state.projectsData || !Array.isArray(state.projectsData.items)) {
@@ -449,9 +583,9 @@ export async function initialSync() {
             state.detailsData = JSON.parse(JSON.stringify(DEFAULT_DETAILS));
         }
 
-        fbSave('budget_cy26', state.budgetCY);
-        fbSave('budget_ny27', state.budgetNY);
-        fbSave('week_actuals_cy26', state.weekActuals);
+        fbSave(budgetKey(year), state.budgetCY);
+        fbSave(budgetKey(year + 1), state.budgetNY);
+        fbSave(actualsKey(year), state.weekActuals);
         fbSave('accounts_data', state.accountsData);
         fbSave('gl_mappings', state.glMappings || {});
         fbSave('projects', state.projectsData);
@@ -459,4 +593,6 @@ export async function initialSync() {
         fbSave('details', state.detailsData);
         console.log('Default data pushed to Firebase.');
     }
+
+    setupFinanceListeners(year);
 }
