@@ -4,7 +4,8 @@
  */
 
 import { FIRST_FINANCE_YEAR, FINANCE_YEAR_KEY, LEGACY_KEYS, budgetKey, actualsKey,
-    plannerYearOf, weekIndexInYear, rollBudgetToYear } from './years.js';
+    plannerYearOf, weekIndexInYear, rollBudgetToYear, ensureFinanceYear, runCutover, makeMemStore } from './years.js';
+import { makeDefaultBudget } from '../../data.js';
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -13,6 +14,9 @@ function eq(actual, expected, msg) {
     const a = JSON.stringify(actual), e = JSON.stringify(expected);
     if (a !== e) throw new Error(`${msg || 'eq'}: expected ${e}, got ${a}`);
 }
+
+function truthy(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
+function falsy(v, msg) { if (v) throw new Error(msg || 'expected falsy'); }
 
 test('constants and key builders', () => {
     eq(FIRST_FINANCE_YEAR, 2026);
@@ -95,6 +99,60 @@ test('rollBudgetToYear: rolling a mixed budget twice equals rolling once', () =>
     const once = rollBudgetToYear(b, 2027);
     eq(once.outgoings[0].firstPayment, '2027-01-07');
     eq(rollBudgetToYear(once, 2027), once);
+});
+
+const B = (y, bal = 0) => ({ ...rollBudgetToYear(makeDefaultBudget(2026), y), primaryAccountBalance: bal });
+test('ensureFinanceYear: migrates legacy keys, marker 2026, legacy untouched', async () => {
+    const s = makeMemStore({ budget_cy26: B(2026, 5), budget_ny27: B(2027), week_actuals_cy26: { 3: { items: {} } } });
+    eq(await ensureFinanceYear(s, new Date(2026,11,10)), { year: 2026, fresh: false });
+    eq((await s.get('budget_2026')).primaryAccountBalance, 5);
+    eq(await s.get('week_actuals_2026'), { 3: { items: {} } });
+    eq((await s.get('budget_2027')).year, 2027);
+    falsy(s.writes.some(k => k.endsWith('cy26') || k.endsWith('ny27')), 'legacy never written');
+});
+test('ensureFinanceYear: missing legacy NY is rolled from CY', async () => {
+    const s = makeMemStore({ budget_cy26: B(2026) });
+    await ensureFinanceYear(s, new Date(2026,11,10));
+    eq((await s.get('budget_2027')).year, 2027);
+});
+test('ensureFinanceYear: existing marker wins, nothing written', async () => {
+    const s = makeMemStore({ finance_year: { current: 2027 } });
+    eq(await ensureFinanceYear(s, new Date()), { year: 2027, fresh: false }); eq(s.writes, []);
+});
+test('ensureFinanceYear: fresh install → marker = planner year of today, fresh', async () => {
+    const s = makeMemStore({});
+    eq(await ensureFinanceYear(s, new Date(2027,0,2)), { year: 2026, fresh: true });
+});
+test('ensureFinanceYear: store.get throwing rejects and writes nothing', async () => {
+    const s = makeMemStore({}); s.get = async () => { throw new Error('net'); };
+    let threw = false; try { await ensureFinanceYear(s, new Date()); } catch { threw = true; }
+    truthy(threw); eq(s.writes, []);
+});
+test('runCutover: before 4 Jan 2027 does nothing', async () => {
+    const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: B(2026), budget_2027: B(2027) });
+    eq(await runCutover(s, 2026, new Date(2027,0,3,23,59)), 2026); eq(s.writes, []);
+});
+test('runCutover: on 4 Jan 2027 → marker 2027, balance carried, 2028 rolled, 2026 untouched', async () => {
+    const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: B(2026, 900), budget_2027: B(2027, 1),
+        week_actuals_2026: { 0: {} } });
+    eq(await runCutover(s, 2026, new Date(2027,0,4)), 2027);
+    eq((await s.get('finance_year')).current, 2027);
+    eq((await s.get('budget_2027')).primaryAccountBalance, 900);
+    eq((await s.get('budget_2028')).year, 2028);
+    falsy(s.writes.includes('budget_2026') || s.writes.includes('week_actuals_2026'));
+});
+test('runCutover: two browsers racing → one advance, same end state', async () => {
+    const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: B(2026, 900), budget_2027: B(2027, 1) });
+    const [a, b] = await Promise.all([runCutover(s, 2026, new Date(2027,0,4)), runCutover(s, 2026, new Date(2027,0,4))]);
+    eq([a, b], [2027, 2027]);
+    eq((await s.get('finance_year')).current, 2027);
+    eq((await s.get('budget_2027')).primaryAccountBalance, 900);
+});
+test('runCutover: catches up two missed years', async () => {
+    const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: B(2026, 7), budget_2027: B(2027) });
+    eq(await runCutover(s, 2026, new Date(2028,2,10)), 2028);
+    eq((await s.get('budget_2029')).year, 2029);
+    eq((await s.get('budget_2028')).primaryAccountBalance, 7);
 });
 
 // ── Runner ──

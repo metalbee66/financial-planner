@@ -81,3 +81,95 @@ export function rollBudgetToYear(budget, year) {
     }
     return out;
 }
+
+/**
+ * Store interface used by the migration and cutover (Firebase / localStorage adapters come later).
+ * @typedef {Object} FinanceStore
+ * @property {(key: string) => Promise<object|null>} get  Must THROW on a read error, never return null for one.
+ * @property {(key: string, value: object) => Promise<void>} set
+ * @property {(expected: number|null, next: number) => Promise<boolean>} casMarker
+ *   Atomically set `finance_year` to `{ current: next }` only if its current `.current === expected` (null = absent).
+ */
+
+async function readMarker(store) {
+    const m = await store.get(FINANCE_YEAR_KEY);
+    return m ? m.current : null;
+}
+
+/** Write only when the key is absent, so a late second browser can't overwrite edits made after the first migrated. */
+async function setIfAbsent(store, key, value) {
+    if ((await store.get(key)) === null) await store.set(key, value);
+}
+
+/**
+ * One-off migration from the legacy cy26/ny27 keys (or fresh-install setup). Never writes legacy keys.
+ * @param {FinanceStore} store
+ * @param {Date} today
+ * @returns {Promise<{year: number, fresh: boolean}>}
+ */
+export async function ensureFinanceYear(store, today) {
+    const existing = await readMarker(store);
+    if (existing !== null) return { year: existing, fresh: false };
+
+    const legacyCY = await store.get(LEGACY_KEYS.budgetCY);
+    if (legacyCY) {
+        const legacyNY = await store.get(LEGACY_KEYS.budgetNY);
+        const legacyActuals = await store.get(LEGACY_KEYS.actuals);
+        const y = FIRST_FINANCE_YEAR;
+        await setIfAbsent(store, budgetKey(y), legacyCY);
+        await setIfAbsent(store, actualsKey(y), legacyActuals ?? {});
+        await setIfAbsent(store, budgetKey(y + 1), rollBudgetToYear(legacyNY ?? legacyCY, y + 1));
+        await store.casMarker(null, y);
+        return { year: await readMarker(store), fresh: false };
+    }
+
+    await store.casMarker(null, plannerYearOf(today));
+    return { year: await readMarker(store), fresh: true };
+}
+
+/**
+ * Advance the finance year marker once per planner-year boundary passed. Never deletes, and never writes
+ * budget_<cy> or week_actuals_<cy>. Safe for two browsers to run at once (marker advances via compare-and-set).
+ * @param {FinanceStore} store
+ * @param {number} cy current finance year
+ * @param {Date} today
+ * @returns {Promise<number>} the new current year
+ */
+export async function runCutover(store, cy, today) {
+    while (today >= getYearStart(cy + 1)) {
+        const cyBudget = await store.get(budgetKey(cy));
+        let ny = (await store.get(budgetKey(cy + 1))) ?? rollBudgetToYear(cyBudget, cy + 1);
+        if ((await store.get(budgetKey(cy + 2))) === null) {
+            await store.set(budgetKey(cy + 2), rollBudgetToYear(ny, cy + 2));
+        }
+        if ((await readMarker(store)) === cy) {
+            ny = { ...ny, primaryAccountBalance: cyBudget.primaryAccountBalance };
+            await store.set(budgetKey(cy + 1), ny);
+        }
+        await store.casMarker(cy, cy + 1);
+        cy = await readMarker(store);
+    }
+    return cy;
+}
+
+/**
+ * In-memory store for tests. get/set yield a microtask so concurrent runs interleave; casMarker is atomic.
+ * `writes` lists every key written, in order.
+ */
+export function makeMemStore(initial = {}) {
+    const data = JSON.parse(JSON.stringify(initial));
+    const writes = [];
+    return {
+        writes,
+        async get(key) { await null; return key in data ? JSON.parse(JSON.stringify(data[key])) : null; },
+        async set(key, value) { await null; data[key] = JSON.parse(JSON.stringify(value)); writes.push(key); },
+        async casMarker(expected, next) {
+            await null;
+            const cur = data[FINANCE_YEAR_KEY] ? data[FINANCE_YEAR_KEY].current : null;
+            if (cur !== expected) return false;
+            data[FINANCE_YEAR_KEY] = { current: next };
+            writes.push(FINANCE_YEAR_KEY);
+            return true;
+        },
+    };
+}
