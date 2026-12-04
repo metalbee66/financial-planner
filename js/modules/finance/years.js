@@ -85,8 +85,11 @@ export function rollBudgetToYear(budget, year) {
 /**
  * Store interface used by the migration and cutover (Firebase / localStorage adapters come later).
  * @typedef {Object} FinanceStore
- * @property {(key: string) => Promise<object|null>} get  Must THROW on a read error, never return null for one.
- * @property {(key: string, value: object) => Promise<void>} set
+ * @property {(key: string) => Promise<object|null>} get  Server-authoritative (never a stale cache). Must THROW
+ *   when it cannot read, never return null for an error.
+ * @property {(key: string, value: object) => Promise<boolean>} createIfAbsent  Atomic: writes only if the key is
+ *   absent; resolves whether it wrote (Firebase: a transaction where cur === null).
+ * @property {(key: string, field: string, value: any) => Promise<void>} setField  Writes one child field only.
  * @property {(expected: number|null, next: number) => Promise<boolean>} casMarker
  *   Atomically set `finance_year` to `{ current: next }` only if its current `.current === expected` (null = absent).
  */
@@ -94,11 +97,6 @@ export function rollBudgetToYear(budget, year) {
 async function readMarker(store) {
     const m = await store.get(FINANCE_YEAR_KEY);
     return m ? m.current : null;
-}
-
-/** Write only when the key is absent, so a late second browser can't overwrite edits made after the first migrated. */
-async function setIfAbsent(store, key, value) {
-    if ((await store.get(key)) === null) await store.set(key, value);
 }
 
 /**
@@ -116,14 +114,14 @@ export async function ensureFinanceYear(store, today) {
         const legacyNY = await store.get(LEGACY_KEYS.budgetNY);
         const legacyActuals = await store.get(LEGACY_KEYS.actuals);
         const y = FIRST_FINANCE_YEAR;
-        await setIfAbsent(store, budgetKey(y), legacyCY);
-        await setIfAbsent(store, actualsKey(y), legacyActuals ?? {});
-        await setIfAbsent(store, budgetKey(y + 1), rollBudgetToYear(legacyNY ?? legacyCY, y + 1));
+        await store.createIfAbsent( budgetKey(y), legacyCY);
+        await store.createIfAbsent( actualsKey(y), legacyActuals ?? {});
+        await store.createIfAbsent( budgetKey(y + 1), rollBudgetToYear(legacyNY ?? legacyCY, y + 1));
         await store.casMarker(null, y);
         return { year: await readMarker(store), fresh: false };
     }
 
-    await store.casMarker(null, plannerYearOf(today));
+    await store.casMarker(null, Math.max(FIRST_FINANCE_YEAR, plannerYearOf(today)));
     return { year: await readMarker(store), fresh: true };
 }
 
@@ -137,14 +135,20 @@ export async function ensureFinanceYear(store, today) {
  */
 export async function runCutover(store, cy, today) {
     while (today >= getYearStart(cy + 1)) {
-        const cyBudget = await store.get(budgetKey(cy));
-        let ny = (await store.get(budgetKey(cy + 1))) ?? rollBudgetToYear(cyBudget, cy + 1);
-        if ((await store.get(budgetKey(cy + 2))) === null) {
-            await store.set(budgetKey(cy + 2), rollBudgetToYear(ny, cy + 2));
+        let cyBudget = await store.get(budgetKey(cy));
+        if (cyBudget === null) {
+            const { makeDefaultBudget } = await import('../../data.js');
+            await store.createIfAbsent(budgetKey(cy), rollBudgetToYear(makeDefaultBudget(cy), cy));
+            cyBudget = await store.get(budgetKey(cy));
         }
+        let ny = await store.get(budgetKey(cy + 1));
+        if (ny === null) {
+            await store.createIfAbsent(budgetKey(cy + 1), rollBudgetToYear(cyBudget, cy + 1));
+            ny = await store.get(budgetKey(cy + 1));
+        }
+        await store.createIfAbsent(budgetKey(cy + 2), rollBudgetToYear(ny, cy + 2));
         if ((await readMarker(store)) === cy) {
-            ny = { ...ny, primaryAccountBalance: cyBudget.primaryAccountBalance };
-            await store.set(budgetKey(cy + 1), ny);
+            await store.setField(budgetKey(cy + 1), 'primaryAccountBalance', cyBudget.primaryAccountBalance);
         }
         await store.casMarker(cy, cy + 1);
         cy = await readMarker(store);
@@ -162,7 +166,16 @@ export function makeMemStore(initial = {}) {
     return {
         writes,
         async get(key) { await null; return key in data ? JSON.parse(JSON.stringify(data[key])) : null; },
-        async set(key, value) { await null; data[key] = JSON.parse(JSON.stringify(value)); writes.push(key); },
+        async createIfAbsent(key, value) {
+            await null;
+            if (key in data) return false;
+            data[key] = JSON.parse(JSON.stringify(value)); writes.push(key);
+            return true;
+        },
+        async setField(key, field, value) {
+            await null;
+            data[key] = { ...data[key], [field]: JSON.parse(JSON.stringify(value)) }; writes.push(key + '/' + field);
+        },
         async casMarker(expected, next) {
             await null;
             const cur = data[FINANCE_YEAR_KEY] ? data[FINANCE_YEAR_KEY].current : null;

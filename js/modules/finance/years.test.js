@@ -147,12 +147,35 @@ test('runCutover: two browsers racing → one advance, same end state', async ()
     eq([a, b], [2027, 2027]);
     eq((await s.get('finance_year')).current, 2027);
     eq((await s.get('budget_2027')).primaryAccountBalance, 900);
+    eq(s.writes.filter(k => k === 'finance_year').length, 1, 'marker advanced once');
 });
 test('runCutover: catches up two missed years', async () => {
     const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: B(2026, 7), budget_2027: B(2027) });
     eq(await runCutover(s, 2026, new Date(2028,2,10)), 2028);
     eq((await s.get('budget_2029')).year, 2029);
     eq((await s.get('budget_2028')).primaryAccountBalance, 7);
+});
+test('runCutover: delayed racer cannot overwrite post-cutover NY edits', async () => {
+    const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: B(2026, 900), budget_2027: B(2027, 1), budget_2028: B(2028) });
+    const tick = n => new Promise(r => setTimeout(r, n));
+    const slowB = { get: k => s.get(k), casMarker: (e, n) => s.casMarker(e, n),
+        createIfAbsent: async (k, v) => { await tick(50); return s.createIfAbsent(k, v); },
+        setField: async (k, f, v) => { await tick(50); return s.setField(k, f, v); } };
+    const pa = (async () => { await tick(5); await runCutover(s, 2026, new Date(2027,0,4)); await s.setField('budget_2027', 'EDITED', true); })();
+    const pb = runCutover(slowB, 2026, new Date(2027,0,4));
+    const [, b] = await Promise.all([pa, pb]);
+    eq(b, 2027);
+    eq((await s.get('budget_2027')).EDITED, true, 'edit survives');
+});
+test('runCutover: missing budget_<cy> is created from defaults, not a TypeError', async () => {
+    const s = makeMemStore({ finance_year: { current: 2026 } });
+    eq(await runCutover(s, 2026, new Date(2027,0,4)), 2027);
+    eq((await s.get('budget_2026')).year, 2026);
+    eq((await s.get('budget_2027')).year, 2027);
+});
+test('ensureFinanceYear: fresh install before 2026 clamps to 2026', async () => {
+    const s = makeMemStore({});
+    eq(await ensureFinanceYear(s, new Date(2025,5,1)), { year: 2026, fresh: true });
 });
 
 // ── Runner ──
