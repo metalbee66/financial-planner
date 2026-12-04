@@ -4484,6 +4484,23 @@ test.describe('Year rollover — finance UI', () => {
         expect(digits(text)).toBe(expected.toFixed(2));
     });
 
+    test('a remote CY update does not re-render an archived Budget CY', async ({ page }) => {
+        await seedYears(page);
+        await page.locator('#budget-cy select.year-picker').selectOption('2026');
+        await expect(page.locator('#budget-cy .archive-banner')).toBeVisible();
+        await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            const { applyRemoteBudgetCY } = await import('/js/firebase-sync.js');
+            const copy = JSON.parse(JSON.stringify(state.budgetCY));
+            copy.income[0].weekly = 4321;
+            applyRemoteBudgetCY(copy);
+        });
+        await expect(page.locator('#budget-cy .archive-banner')).toBeVisible();
+        await expect(page.locator('#budget-cy input.currency-input').first()).toBeDisabled();
+        await page.locator('#budget-cy select.year-picker').selectOption('2027');
+        await expect(page.locator('#budget-cy input.currency-input').first()).toHaveValue(/4,?321/);
+    });
+
     test('a year that cannot be loaded keeps the current year on screen', async ({ page }) => {
         await seedYears(page);
         await page.evaluate(() => localStorage.removeItem('budget_2026'));

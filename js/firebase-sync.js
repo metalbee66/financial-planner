@@ -365,14 +365,19 @@ export function enableRealtimeRenders() {
     heldEvents.clear();
 }
 
+/** A remote CY budget update. While an archive year is shown in #budget-cy, update state only: the render
+ *  would overwrite the archive view. Switching back to CY re-renders from state.budgetCY. */
+export function applyRemoteBudgetCY(data) {
+    if (!data || !data.outgoings) return;
+    data.outgoings.forEach(migrateOutgoing);
+    state.budgetCY = data;
+    if (renderBudgetTab && state.archiveBudgetYear === null) renderBudgetTab(state.budgetCY, 'cy-');
+}
+
 /** Finance listeners need the year, so initialSync registers them once it is known. */
 function setupFinanceListeners(cy) {
     fbListen(budgetKey(cy), (data) => {
-        if (data && data.outgoings) {
-            data.outgoings.forEach(migrateOutgoing);
-            state.budgetCY = data;
-            if (renderBudgetTab) renderBudgetTab(state.budgetCY, 'cy-');
-        }
+        applyRemoteBudgetCY(data);
     });
 
     fbListen(budgetKey(cy + 1), (data) => {

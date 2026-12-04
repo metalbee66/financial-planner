@@ -253,6 +253,7 @@ export function mount(host) {
     async function showBudgetYear(year) {
         const seq = ++loadSeq;
         if (year === cy) {
+            state.archiveBudgetYear = null;
             renderBudgetTab(state.budgetCY, 'cy-');
             setBudgetReadOnly('budget-cy', false);
             setBanner(budgetSection, null, null);
@@ -261,6 +262,7 @@ export function mount(host) {
         try {
             const { budget } = await loadYear(year);
             if (seq !== loadSeq) return;
+            state.archiveBudgetYear = year;
             renderBudgetTab(budget, 'cy-');
             setBudgetReadOnly('budget-cy', true);
             setBanner(budgetSection, null, `${year} — archived, read-only`);
