@@ -37,7 +37,7 @@ export function weekIndexInYear(date, year) {
 }
 
 const WEEK_CYCLE_DAYS = { Weekly: 7, Fortnightly: 14 };
-const DATE_CYCLES = ['Monthly', 'Bi-Monthly', 'Quarterly', 'Bi-Annually', 'Annually'];
+const MONTH_CYCLE_STEP = { Monthly: 1, 'Bi-Monthly': 2, Quarterly: 3, 'Bi-Annually': 6, Annually: 12 };
 
 function rollFirstPayment(item, year, yearStart) {
     const d = parseIso(item.firstPayment);
@@ -48,22 +48,31 @@ function rollFirstPayment(item, year, yearStart) {
         const n = Math.ceil(diff / step) * step;
         return toIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
     }
-    if (DATE_CYCLES.includes(item.cycle)) {
+    const months = MONTH_CYCLE_STEP[item.cycle];
+    if (months) {
         if (d.getFullYear() === year) return item.firstPayment;
-        const day = (d.getMonth() === 1 && d.getDate() === 29) ? 28 : d.getDate();
-        return toIso(new Date(year, d.getMonth(), day));
+        // The cycle's earliest month in `year` (Annually keeps its month): calcPaymentSchedule skips anything
+        // before firstPayment, so a mid-year anchor would drop that year's earlier payments.
+        const month = d.getMonth() % months;
+        const day = Math.min(d.getDate(), new Date(year, month + 1, 0).getDate()); // clamp to month length
+        return toIso(new Date(year, month, day));
     }
     return item.firstPayment;
 }
 
-function rollRevisions(item, yearStart, startIso) {
+/**
+ * Fold the revision in force at year start into the base rate and drop it (and older ones); later revisions stay.
+ * Budget views price at today, so a revision re-dated to year start would not apply before cutover.
+ * Mutates `item` (the caller's deep copy).
+ */
+function rollRevisions(item, yearStart) {
     const revs = item.revisions;
-    if (!Array.isArray(revs) || revs.length === 0) return revs;
+    if (!Array.isArray(revs) || revs.length === 0) return;
     let inForce = null;
     for (const r of revs) if (parseIso(r.fromDate) <= yearStart) inForce = r;
-    if (!inForce) return revs;
-    const future = revs.filter(r => parseIso(r.fromDate) > yearStart);
-    return [{ ...inForce, fromDate: startIso }, ...future];
+    if (!inForce) return;
+    item.weekly = inForce.weekly;
+    item.revisions = revs.filter(r => parseIso(r.fromDate) > yearStart);
 }
 
 /** Deep copy of `budget` with year = `year` and item dates/revisions moved into it. Never mutates input. */
@@ -71,12 +80,11 @@ export function rollBudgetToYear(budget, year) {
     const out = JSON.parse(JSON.stringify(budget));
     out.year = year;
     const yearStart = getYearStart(year);
-    const startIso = toIso(yearStart);
     for (const key of ['outgoings', 'contributionItems', 'income', 'bonuses']) {
         if (!Array.isArray(out[key])) continue;
         for (const item of out[key]) {
             if (item.firstPayment) item.firstPayment = rollFirstPayment(item, year, yearStart);
-            if (item.revisions) item.revisions = rollRevisions(item, yearStart, startIso);
+            if (item.revisions) rollRevisions(item, yearStart);
         }
     }
     return out;
@@ -126,8 +134,9 @@ export async function ensureFinanceYear(store, today) {
 }
 
 /**
- * Advance the finance year marker once per planner-year boundary passed. Never deletes, and never writes
- * budget_<cy> or week_actuals_<cy>. Safe for two browsers to run at once (marker advances via compare-and-set).
+ * Advance the finance year marker once per planner-year boundary passed. Never deletes, never overwrites
+ * budget_<cy> (creates it from defaults only if absent) and never writes week_actuals_<cy>. Safe for two browsers
+ * to run at once (marker advances via compare-and-set).
  * @param {FinanceStore} store
  * @param {number} cy current finance year
  * @param {Date} today
@@ -148,7 +157,7 @@ export async function runCutover(store, cy, today) {
         }
         await store.createIfAbsent(budgetKey(cy + 2), rollBudgetToYear(ny, cy + 2));
         if ((await readMarker(store)) === cy) {
-            await store.setField(budgetKey(cy + 1), 'primaryAccountBalance', cyBudget.primaryAccountBalance);
+            await store.setField(budgetKey(cy + 1), 'primaryAccountBalance', cyBudget.primaryAccountBalance ?? 0);
         }
         await store.casMarker(cy, cy + 1);
         cy = await readMarker(store);

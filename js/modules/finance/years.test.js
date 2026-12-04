@@ -5,7 +5,7 @@
 
 import { FIRST_FINANCE_YEAR, FINANCE_YEAR_KEY, LEGACY_KEYS, budgetKey, actualsKey,
     plannerYearOf, weekIndexInYear, rollBudgetToYear, ensureFinanceYear, runCutover, makeMemStore } from './years.js';
-import { makeDefaultBudget, getWeekDates } from '../../data.js';
+import { makeDefaultBudget, getWeekDates, getCurrentWeekly, getEffectiveWeekly } from '../../data.js';
 import { projectEndBalance, calcPaymentSchedule } from './planner.js';
 
 const tests = [];
@@ -37,7 +37,7 @@ test('weekIndexInYear: 5 Jan 2026 is week 0, 12 Jan is week 1', () => {
 });
 test('weekIndexInYear: 53rd week folds into 51 (2029 runs to 6 Jan 2030)', () =>
     eq(weekIndexInYear(new Date(2029,11,31), 2029), 51));
-test('rollBudgetToYear: annual/quarterly/monthly keep month+day in new year', () => {
+test('rollBudgetToYear: annual keeps month+day; quarterly/monthly anchored early keep month+day', () => {
     const b = { year: 2026, outgoings: [
         { name:'Xmas', cycle:'Annually', firstPayment:'2026-11-30', weekly:1, revisions:[] },
         { name:'Rates', cycle:'Quarterly', firstPayment:'2026-02-23', weekly:1, revisions:[] },
@@ -71,23 +71,38 @@ test('rollBudgetToYear: items already in target year untouched; running twice is
     eq(once.outgoings[0].firstPayment, '2027-03-01');
     eq(rollBudgetToYear(once, 2027), once);
 });
-test('rollBudgetToYear: keeps only the revision in force at year start, dated year start', () => {
+test('rollBudgetToYear: the revision in force at year start becomes the base; older ones dropped', () => {
     const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [{ name:'P', cycle:'Monthly',
         firstPayment:'2026-01-05', weekly:100, revisions:[
             { fromDate:'2026-03-01', weekly:120, reason:'a' }, { fromDate:'2026-09-01', weekly:150, reason:'b' }] }] };
-    eq(rollBudgetToYear(b, 2027).outgoings[0].revisions, [{ fromDate:'2027-01-04', weekly:150, reason:'b' }]);
+    const o = rollBudgetToYear(b, 2027).outgoings[0];
+    eq(o.weekly, 150);
+    eq(o.revisions, []);
+    eq(b.outgoings[0].weekly, 100, 'input not mutated');
 });
 test('rollBudgetToYear: all-future revisions are left unchanged', () => {
     const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [{ name:'P', cycle:'Monthly',
         firstPayment:'2026-01-05', weekly:100, revisions:[{ fromDate:'2027-06-01', weekly:120, reason:'a' }] }] };
-    eq(rollBudgetToYear(b, 2027).outgoings[0].revisions, [{ fromDate:'2027-06-01', weekly:120, reason:'a' }]);
+    const o = rollBudgetToYear(b, 2027).outgoings[0];
+    eq(o.weekly, 100);
+    eq(o.revisions, [{ fromDate:'2027-06-01', weekly:120, reason:'a' }]);
 });
 test('rollBudgetToYear: future-dated revisions survive the roll', () => {
     const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [{ name:'P', cycle:'Monthly',
         firstPayment:'2026-01-05', weekly:100, revisions:[
             { fromDate:'2026-09-01', weekly:150, reason:'a' }, { fromDate:'2027-06-01', weekly:200, reason:'b' }] }] };
-    eq(rollBudgetToYear(b, 2027).outgoings[0].revisions,
-        [{ fromDate:'2027-01-04', weekly:150, reason:'a' }, { fromDate:'2027-06-01', weekly:200, reason:'b' }]);
+    const o = rollBudgetToYear(b, 2027).outgoings[0];
+    eq(o.weekly, 150);
+    eq(o.revisions, [{ fromDate:'2027-06-01', weekly:200, reason:'b' }]);
+});
+test('rollBudgetToYear: NY priced at today (before cutover) shows the in-force rate, not the old base', () => {
+    const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [{ name:'Mort', cycle:'Monthly',
+        firstPayment:'2026-01-18', weekly:655.60, revisions:[{ fromDate:'2026-11-01', weekly:700, reason:'rate' }] }] };
+    const o = rollBudgetToYear(b, 2027).outgoings[0];
+    eq(getEffectiveWeekly(o, new Date(2026,11,5)), 700, 'priced on 5 Dec 2026');
+    eq(getCurrentWeekly(o), 700, 'priced at the real today');
+    eq(o.weekly, 700);
+    eq(o.revisions, []);
 });
 test('rollBudgetToYear: rolling a mixed budget twice equals rolling once', () => {
     const b = { year: 2026, income: [], bonuses: [], outgoings: [
@@ -99,7 +114,27 @@ test('rollBudgetToYear: rolling a mixed budget twice equals rolling once', () =>
         contributionItems: [{ name:'Pay', cycle:'Fortnightly', firstPayment:'2026-01-12', weekly:1, revisions:[] }] };
     const once = rollBudgetToYear(b, 2027);
     eq(once.outgoings[0].firstPayment, '2027-01-07');
+    eq(once.outgoings[2].weekly, 150);
+    eq(once.outgoings[2].revisions, [{ fromDate:'2027-06-01', weekly:200, reason:'c' }]);
     eq(rollBudgetToYear(once, 2027), once);
+});
+test('rollBudgetToYear: mid-year date-cycle anchors move to the earliest occurrence in the new year', () => {
+    const item = (cycle, firstPayment) => ({ name: cycle + firstPayment, cycle, firstPayment, weekly:1, revisions:[] });
+    const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [
+        item('Monthly', '2026-09-15'), item('Quarterly', '2026-08-23'), item('Bi-Annually', '2026-09-01'),
+        item('Bi-Monthly', '2026-04-10'), item('Monthly', '2026-01-31'), item('Annually', '2026-08-23')] };
+    const once = rollBudgetToYear(b, 2027);
+    eq(once.outgoings.map(o => o.firstPayment),
+        ['2027-01-15', '2027-02-23', '2027-03-01', '2027-02-10', '2027-01-31', '2027-08-23']);
+    eq(rollBudgetToYear(once, 2027), once, 'idempotent');
+});
+test('rollBudgetToYear: the day clamps to the target month length', () => {
+    const item = (cycle, firstPayment) => ({ name: cycle + firstPayment, cycle, firstPayment, weekly:1, revisions:[] });
+    const b = { year: 2026, income: [], bonuses: [], contributionItems: [], outgoings: [
+        item('Quarterly', '2026-05-31'), item('Bi-Monthly', '2026-12-31'), item('Quarterly', '2027-11-30')] };
+    // Quarterly May 31 → Feb (28 days in 2027); Bi-Monthly Dec 31 → Feb; Feb 2028 has 29 days.
+    eq(rollBudgetToYear(b, 2027).outgoings.slice(0, 2).map(o => o.firstPayment), ['2027-02-28', '2027-02-28']);
+    eq(rollBudgetToYear(b, 2028).outgoings[2].firstPayment, '2028-02-29');
 });
 
 const B = (y, bal = 0) => ({ ...rollBudgetToYear(makeDefaultBudget(2026), y), primaryAccountBalance: bal });
@@ -173,6 +208,12 @@ test('runCutover: missing budget_<cy> is created from defaults, not a TypeError'
     eq(await runCutover(s, 2026, new Date(2027,0,4)), 2027);
     eq((await s.get('budget_2026')).year, 2026);
     eq((await s.get('budget_2027')).year, 2027);
+});
+test('runCutover: CY budget without primaryAccountBalance carries 0 instead of failing', async () => {
+    const cy = B(2026); delete cy.primaryAccountBalance;
+    const s = makeMemStore({ finance_year: { current: 2026 }, budget_2026: cy, budget_2027: B(2027, 1) });
+    eq(await runCutover(s, 2026, new Date(2027,0,4)), 2027);
+    eq((await s.get('budget_2027')).primaryAccountBalance, 0);
 });
 test('ensureFinanceYear: fresh install before 2026 clamps to 2026', async () => {
     const s = makeMemStore({});
