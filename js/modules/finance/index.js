@@ -18,6 +18,12 @@ import { initPlanner, setupPlannerEditing } from './planner.js';
 import { renderAccountsTab, setupAccountsEditing } from './accounts.js';
 import { renderMappings, setupImport, renderBankInboxCard } from './import.js';
 
+// Planner view for the current year; actuals is the live state object so bank import stays consistent.
+function cyPlannerView() {
+    return { mode: 'cy', year: state.financeYear, budget: state.budgetCY, actuals: state.weekActuals,
+        startBalance: state.budgetCY.primaryAccountBalance || 0 };
+}
+
 const TEMPLATE = `
 <nav class="sub-nav">
     <button class="sub-tab-btn active" data-sub-tab="budget-cy">Budget CY</button>
@@ -210,7 +216,7 @@ export function mount(host) {
             // Per-tab refresh on activation (some tabs need re-render to reflect external changes)
             switch (btn.dataset.subTab) {
                 case 'planner':
-                    initPlanner(state.budgetCY, state.weekActuals);
+                    initPlanner(cyPlannerView());
                     break;
                 case 'accounts':
                     renderAccountsTab(state.accountsData);
@@ -233,7 +239,7 @@ export function mount(host) {
     // Initial render
     renderBudgetTab(state.budgetCY, 'cy-');
     renderBudgetTab(state.budgetNY, 'ny-');
-    initPlanner(state.budgetCY, state.weekActuals);
+    initPlanner(cyPlannerView());
     renderAccountsTab(state.accountsData);
     renderMappings(state.glMappings, state.budgetCY);
     renderBankInboxCard();

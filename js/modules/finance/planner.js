@@ -3,55 +3,60 @@
  */
 
 import {
-    getWeekDates, getCurrentWeekIndex, getEffectiveWeekly, cycleToPeriodAmount,
+    getWeekDates, getYearStart, getCurrentWeekIndex, getEffectiveWeekly, cycleToPeriodAmount,
     fmt, fmtPlain, fmtSigned,
-    parseCurrency, saveBudgetCY, saveWeekActuals,
+    parseCurrency, saveBudgetCY, saveWeekActualsFor,
     sumCharges, makeCharge,
 } from '../../data.js';
-import { state } from '../../state.js';
 
 let currentWeekIdx = 0;
 let realCurrentWeek = 0;
 export let weekDates = [];
 export let allSchedules = null;
 
+// The view being rendered: { mode: 'cy'|'ny'|'archive', year, budget, actuals, startBalance }.
+// cy: actuals is state.weekActuals (same reference). ny: look-ahead only, no editing.
+let activeView = null;
+const isEditable = () => activeView.mode !== 'ny';
+
 // Open charge-detail rows survive re-renders within the same week.
 // Keys: `${type}|${itemName}` (e.g. "items|Power", "contributions|Brad Regular").
 // Cleared by week change so each week starts collapsed.
 const openChargeDetails = new Set();
 
-export function initPlanner(budgetData, weekActuals) {
-    const year = budgetData.year || 2026;
-    weekDates = getWeekDates(year);
-    realCurrentWeek = getCurrentWeekIndex(year);
-    currentWeekIdx = realCurrentWeek;
-    allSchedules = computeAllSchedules(budgetData, weekDates);
+export function initPlanner(view) {
+    activeView = view;
+    weekDates = getWeekDates(view.year);
+    // Only the CY has a "current" week; NY and archived years open on week 0.
+    realCurrentWeek = view.mode === 'cy' ? getCurrentWeekIndex(view.year) : -1;
+    currentWeekIdx = Math.max(0, realCurrentWeek);
+    allSchedules = computeSchedules(view.budget, view.year);
 
     buildWeekSelector();
-    buildWeekStrip(weekActuals);
-    renderWeek(budgetData, weekActuals);
+    buildWeekStrip();
+    renderWeek();
 
     document.getElementById('week-prev').onclick = () => {
-        if (currentWeekIdx > 0) { currentWeekIdx--; onWeekChange(budgetData, weekActuals); }
+        if (currentWeekIdx > 0) { currentWeekIdx--; onWeekChange(); }
     };
     document.getElementById('week-next').onclick = () => {
-        if (currentWeekIdx < 51) { currentWeekIdx++; onWeekChange(budgetData, weekActuals); }
+        if (currentWeekIdx < 51) { currentWeekIdx++; onWeekChange(); }
     };
     document.getElementById('week-today').onclick = () => {
-        currentWeekIdx = realCurrentWeek;
-        onWeekChange(budgetData, weekActuals);
+        currentWeekIdx = Math.max(0, realCurrentWeek);
+        onWeekChange();
     };
     document.getElementById('week-select').onchange = (e) => {
         currentWeekIdx = parseInt(e.target.value);
-        onWeekChange(budgetData, weekActuals);
+        onWeekChange();
     };
 }
 
-function onWeekChange(budgetData, weekActuals) {
+function onWeekChange() {
     document.getElementById('week-select').value = currentWeekIdx;
     openChargeDetails.clear();
-    buildWeekStrip(weekActuals);
-    renderWeek(budgetData, weekActuals);
+    buildWeekStrip();
+    renderWeek();
 }
 
 // ── Schedule computation ──
@@ -92,41 +97,43 @@ export function calcPaymentSchedule(item, weekDates) {
             for (let m = 0; m < 12; m++) {
                 const pd = new Date(year, m, firstPay.getDate());
                 if (pd < firstPay) continue;
-                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates);
+                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates, year);
             }
             break;
         case 'Bi-Monthly':
             for (let m = 0; m < 12; m += 2) {
                 const pd = new Date(year, firstPay.getMonth() + m, firstPay.getDate());
                 if (pd.getFullYear() !== year || pd < firstPay) continue;
-                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates);
+                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates, year);
             }
             break;
         case 'Quarterly':
             for (let q = 0; q < 4; q++) {
                 const pd = new Date(year, firstPay.getMonth() + q * 3, firstPay.getDate());
                 if (pd.getFullYear() !== year || pd < firstPay) continue;
-                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates);
+                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates, year);
             }
             break;
         case 'Bi-Annually':
             for (let h = 0; h < 2; h++) {
                 const pd = new Date(year, firstPay.getMonth() + h * 6, firstPay.getDate());
                 if (pd.getFullYear() !== year || pd < firstPay) continue;
-                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates);
+                placeInWeekWithAmount(pd, amountAt(pd), payments, weekDates, year);
             }
             break;
         case 'Annually':
-            placeInWeekWithAmount(firstPay, amountAt(firstPay), payments, weekDates);
+            placeInWeekWithAmount(firstPay, amountAt(firstPay), payments, weekDates, year);
             break;
     }
     return payments;
 }
 
-function placeInWeekWithAmount(date, amount, payments, weekDates) {
+function placeInWeekWithAmount(date, amount, payments, weekDates, year) {
     for (let w = 0; w < 52; w++) {
-        const end = new Date(weekDates[w]);
-        end.setDate(end.getDate() + 6);
+        // Week 51 runs to the day before next year's start, so a 53rd week folds into it.
+        const end = w === 51 ? new Date(getYearStart(year + 1)) : new Date(weekDates[w]);
+        if (w === 51) end.setDate(end.getDate() - 1);
+        else end.setDate(end.getDate() + 6);
         if (date >= weekDates[w] && date <= end) {
             payments[w] = amount;
             return;
@@ -134,7 +141,8 @@ function placeInWeekWithAmount(date, amount, payments, weekDates) {
     }
 }
 
-function computeAllSchedules(data, weekDates) {
+export function computeSchedules(data, year) {
+    const weekDates = getWeekDates(year);
     const primary = data.outgoings.slice(0, data.primaryCount);
     const secondary = data.outgoings.slice(data.primaryCount);
     const contribItems = data.contributionItems || [];
@@ -170,7 +178,7 @@ function computeYtdVariance(itemName, type, upToWeek, schedules, weekActuals) {
 
 // ── Week strip (52 mini cells) ──
 
-export function buildWeekStrip(weekActuals) {
+export function buildWeekStrip() {
     const strip = document.getElementById('week-strip');
     strip.innerHTML = '';
     for (let w = 0; w < 52; w++) {
@@ -178,14 +186,14 @@ export function buildWeekStrip(weekActuals) {
         cell.className = 'strip-cell';
         cell.title = `Week ${w + 1}: ${formatDateShort(weekDates[w])}`;
 
-        const status = getWeekStatus(w, weekActuals);
+        const status = getWeekStatus(w, activeView.actuals);
         cell.classList.add('strip-' + status);
         if (w === currentWeekIdx) cell.classList.add('strip-active');
         if (w === realCurrentWeek) cell.classList.add('strip-current');
 
         cell.onclick = () => {
             currentWeekIdx = w;
-            onWeekChange(state.budgetCY, weekActuals);
+            onWeekChange();
         };
         strip.appendChild(cell);
     }
@@ -233,14 +241,16 @@ function buildWeekSelector() {
 
 // ── Render a single week ──
 
-export function renderWeek(budgetData, weekActuals) {
+export function renderWeek() {
+    const weekActuals = activeView.actuals;
+    const editable = isEditable();
     const w = currentWeekIdx;
     const isCurrentWeek = (w === realCurrentWeek);
     const isPast = (w < realCurrentWeek);
     const wa = weekActuals[w] || { items: {}, contributions: {} };
 
     // Primary account balance (actual figure, not computed)
-    const acctBalance = budgetData.primaryAccountBalance || 0;
+    const acctBalance = activeView.startBalance || 0;
 
     // Projected balance: account balance + future net (contributions - liabilities) from this week forward
     const projectedNet = computeProjectedNet(weekActuals, w);
@@ -269,8 +279,10 @@ export function renderWeek(budgetData, weekActuals) {
         <div class="summary-item">
             <span class="summary-label">Primary Account ${weekLabel}</span>
             <span class="summary-value">
-                <input class="acct-balance-input" type="text" value="${fmtPlain(acctBalance)}"
-                    id="primary-acct-balance">
+                ${activeView.mode === 'cy'
+                    ? `<input class="acct-balance-input" type="text" value="${fmtPlain(acctBalance)}"
+                    id="primary-acct-balance">`
+                    : `<span id="primary-acct-balance-text">${fmt(acctBalance)}</span>`}
             </span>
         </div>
         <div class="summary-item">
@@ -413,7 +425,7 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
     if (isDimmed) tr.className = 'not-due';
     tr.innerHTML = `
         <td class="col-item">
-            ${isDue ? `<span class="expand-toggle planner-expand" title="${detailOpen ? 'Hide charges' : 'Show charges'}">${detailOpen ? '&#9660;' : '&#9654;'}</span>` : ''}
+            ${isDue && isEditable() ? `<span class="expand-toggle planner-expand" title="${detailOpen ? 'Hide charges' : 'Show charges'}">${detailOpen ? '&#9660;' : '&#9654;'}</span>` : ''}
             ${item.name}
             ${hasCharges ? `<span class="charges-badge">${charges.length} charge${charges.length === 1 ? '' : 's'}</span>` : ''}
         </td>
@@ -421,8 +433,8 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
         <td class="col-amount">${fmt(expected)}</td>
         <td class="col-amount">
             ${isDue
-                ? (hasCharges
-                    ? `<span class="actual-derived" title="Sum of charges below">${fmt(actual)}</span>`
+                ? (hasCharges || !isEditable()
+                    ? `<span class="actual-derived" title="${isEditable() ? 'Sum of charges below' : 'Look-ahead only'}">${fmt(actual)}</span>`
                     : `<input class="actual-input" type="text" value="${fmtPlain(actual)}"
                         data-item="${esc(item.name)}" data-type="items" data-expected="${expected}" data-week="${weekIdx}">`)
                 : ''}
@@ -430,15 +442,16 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
         <td class="col-variance ${wkVar > 0 ? 'negative' : wkVar < 0 ? 'positive' : ''}">${isDue && wkVar !== 0 ? fmtSigned(wkVar) : '—'}</td>
         <td class="col-variance ${ytd.ytdVariance > 0 ? 'negative' : ytd.ytdVariance < 0 ? 'positive' : ''}">${ytd.ytdVariance !== 0 ? fmtSigned(ytd.ytdVariance) : '—'}</td>
         <td class="col-status">
-            ${isDue ? `<button class="status-btn status-${status}" data-item="${esc(item.name)}" data-type="items" data-week="${weekIdx}"
+            ${isDue && isEditable() ? `<button class="status-btn status-${status}" data-item="${esc(item.name)}" data-type="items" data-week="${weekIdx}"
                 title="Click to confirm">${statusLabel(status)}</button>` : ''}
         </td>
         <td class="col-comment">
-            ${isDue ? `<textarea class="comment-input" rows="1" placeholder="Notes..."
+            ${isDue && isEditable() ? `<textarea class="comment-input" rows="1" placeholder="Notes..."
                 data-item="${esc(item.name)}" data-type="items" data-week="${weekIdx}">${esc(comment)}</textarea>` : ''}
         </td>
     `;
 
+    if (!isEditable()) return [tr];
     const detailTr = buildChargesDetailRow(item.name, weekIdx, charges, 'items', isDue);
     if (isDimmed) detailTr.classList.add('not-due');
     return [tr, detailTr];
@@ -533,7 +546,7 @@ function buildContribSection(allContribs, weekIdx, wa, weekActuals) {
         tr.className = 'contribution-row' + (isDue ? '' : ' not-due');
         tr.innerHTML = `
             <td class="col-item">
-                ${isDue ? `<span class="expand-toggle planner-expand" title="${detailOpen ? 'Hide charges' : 'Show charges'}">${detailOpen ? '&#9660;' : '&#9654;'}</span>` : ''}
+                ${isDue && isEditable() ? `<span class="expand-toggle planner-expand" title="${detailOpen ? 'Hide charges' : 'Show charges'}">${detailOpen ? '&#9660;' : '&#9654;'}</span>` : ''}
                 ${item.name}
                 ${hasCharges ? `<span class="charges-badge">${charges.length} charge${charges.length === 1 ? '' : 's'}</span>` : ''}
             </td>
@@ -541,8 +554,8 @@ function buildContribSection(allContribs, weekIdx, wa, weekActuals) {
             <td class="col-amount">${fmt(expected)}</td>
             <td class="col-amount">
                 ${isDue
-                    ? (hasCharges
-                        ? `<span class="actual-derived" title="Sum of charges below">${fmt(actual)}</span>`
+                    ? (hasCharges || !isEditable()
+                        ? `<span class="actual-derived" title="${isEditable() ? 'Sum of charges below' : 'Look-ahead only'}">${fmt(actual)}</span>`
                         : `<input class="actual-input" type="text" value="${fmtPlain(actual)}"
                             data-item="${esc(item.name)}" data-type="contributions" data-expected="${expected}" data-week="${weekIdx}">`)
                     : fmt(0)}
@@ -550,15 +563,16 @@ function buildContribSection(allContribs, weekIdx, wa, weekActuals) {
             <td class="col-variance ${wkVar > 0 ? 'positive' : wkVar < 0 ? 'negative' : ''}">${wkVar !== 0 ? fmtSigned(wkVar) : '—'}</td>
             <td class="col-variance ${ytd.ytdVariance > 0 ? 'positive' : ytd.ytdVariance < 0 ? 'negative' : ''}">${ytd.ytdVariance !== 0 ? fmtSigned(ytd.ytdVariance) : '—'}</td>
             <td class="col-status">
-                ${isDue ? `<button class="status-btn status-${status}" data-item="${esc(item.name)}" data-type="contributions" data-week="${weekIdx}"
+                ${isDue && isEditable() ? `<button class="status-btn status-${status}" data-item="${esc(item.name)}" data-type="contributions" data-week="${weekIdx}"
                     title="Click to confirm">${statusLabel(status)}</button>` : '<span class="dim">—</span>'}
             </td>
             <td class="col-comment">
-                ${isDue ? `<textarea class="comment-input" rows="1" placeholder="Note..."
+                ${isDue && isEditable() ? `<textarea class="comment-input" rows="1" placeholder="Note..."
                     data-item="${esc(item.name)}" data-type="contributions" data-week="${weekIdx}">${esc(comment)}</textarea>` : ''}
             </td>
         `;
         tbody.appendChild(tr);
+        if (!isEditable()) return;
         const detailTr = buildChargesDetailRow(item.name, weekIdx, charges, 'contributions', isDue);
         if (!isDue) detailTr.classList.add('not-due');
         tbody.appendChild(detailTr);
@@ -601,11 +615,11 @@ function computeBradSavings(weekActuals, upToWeek) {
 // ── Projected balance from primary account ──
 
 /** Net cashflow for a single week (contributions - liabilities) */
-function weekNet(weekIdx, weekActuals) {
+export function weekNetFor(schedules, weekActuals, weekIdx) {
     const wa = weekActuals[weekIdx] || { items: {}, contributions: {} };
 
     let liabilities = 0;
-    [...allSchedules.primary, ...allSchedules.secondary].forEach(({ item, schedule }) => {
+    [...schedules.primary, ...schedules.secondary].forEach(({ item, schedule }) => {
         if (schedule[weekIdx] > 0) {
             const saved = wa.items?.[item.name];
             liabilities += saved ? saved.actual : schedule[weekIdx];
@@ -613,7 +627,7 @@ function weekNet(weekIdx, weekActuals) {
     });
 
     let contributions = 0;
-    allSchedules.contributions.forEach(({ item, schedule }) => {
+    schedules.contributions.forEach(({ item, schedule }) => {
         if (schedule[weekIdx] > 0) {
             const saved = wa.contributions?.[item.name];
             contributions += saved ? saved.actual : schedule[weekIdx];
@@ -623,11 +637,19 @@ function weekNet(weekIdx, weekActuals) {
     return contributions - liabilities;
 }
 
+/** Budget's primary balance plus net cashflow for weeks fromWeek..51 (year-end projection). */
+export function projectEndBalance(budget, weekActuals, year, fromWeek) {
+    const schedules = computeSchedules(budget, year);
+    let bal = budget.primaryAccountBalance || 0;
+    for (let w = fromWeek; w < 52; w++) bal += weekNetFor(schedules, weekActuals, w);
+    return bal;
+}
+
 /** Sum of projected net from fromWeek onward */
 function computeProjectedNet(weekActuals, fromWeek) {
     let net = 0;
     for (let w = fromWeek; w < 52; w++) {
-        net += weekNet(w, weekActuals);
+        net += weekNetFor(allSchedules, weekActuals, w);
     }
     return net;
 }
@@ -637,7 +659,7 @@ function computeMinForwardBalance(weekActuals, fromWeek, accountBalance) {
     let running = accountBalance;
     let min = running;
     for (let w = fromWeek; w < 52; w++) {
-        running += weekNet(w, weekActuals);
+        running += weekNetFor(allSchedules, weekActuals, w);
         if (running < min) min = running;
     }
     return min;
@@ -660,39 +682,48 @@ function esc(str) {
 
 // ── Editing wiring (moved from app.js during module-shell refactor) ──
 
+function refresh() {
+    renderWeek();
+    buildWeekStrip();
+}
+
+function saveActuals() {
+    saveWeekActualsFor(activeView.year, activeView.actuals);
+}
+
 export function setupPlannerEditing() {
     const planner = document.getElementById('planner');
     if (!planner) return;
 
     // Primary account balance input
     planner.addEventListener('focus', (e) => {
-        if (e.target.id === 'primary-acct-balance') {
-            e.target.value = state.budgetCY.primaryAccountBalance || 0;
+        if (e.target.id === 'primary-acct-balance' && activeView?.mode === 'cy') {
+            e.target.value = activeView?.budget.primaryAccountBalance || 0;
             e.target.select();
         }
     }, true);
 
     planner.addEventListener('blur', (e) => {
-        if (e.target.id === 'primary-acct-balance') {
+        if (e.target.id === 'primary-acct-balance' && activeView?.mode === 'cy') {
             const val = parseCurrency(e.target.value);
             e.target.value = fmtPlain(val);
-            state.budgetCY.primaryAccountBalance = val;
-            saveBudgetCY(state.budgetCY);
-            renderWeek(state.budgetCY, state.weekActuals);
-            buildWeekStrip(state.weekActuals);
+            activeView.budget.primaryAccountBalance = val;
+            activeView.startBalance = val;
+            saveBudgetCY(activeView.budget);
+            refresh();
         }
     }, true);
 
     // Actual amount: format on blur, raw on focus
     planner.addEventListener('focus', (e) => {
-        if (e.target.classList.contains('actual-input')) {
+        if (e.target.classList.contains('actual-input') && activeView && isEditable()) {
             e.target.value = parseCurrency(e.target.value);
             e.target.select();
         }
     }, true);
 
     planner.addEventListener('blur', (e) => {
-        if (e.target.classList.contains('actual-input')) {
+        if (e.target.classList.contains('actual-input') && activeView && isEditable()) {
             const val = parseCurrency(e.target.value);
             e.target.value = fmtPlain(val);
 
@@ -702,7 +733,7 @@ export function setupPlannerEditing() {
             const expected = parseFloat(e.target.dataset.expected);
 
             ensureWeekActual(weekIdx);
-            const bucket = state.weekActuals[weekIdx][type];
+            const bucket = activeView.actuals[weekIdx][type];
             if (!bucket[itemName]) {
                 bucket[itemName] = { actual: val, status: 'pending', comment: '' };
             } else {
@@ -716,42 +747,41 @@ export function setupPlannerEditing() {
                 bucket[itemName].status = 'adjusted';
             }
 
-            saveWeekActuals(state.weekActuals);
-            renderWeek(state.budgetCY, state.weekActuals);
-            buildWeekStrip(state.weekActuals);
+            saveActuals();
+            refresh();
         }
     }, true);
 
     // Comment
     planner.addEventListener('blur', (e) => {
-        if (e.target.classList.contains('comment-input')) {
+        if (e.target.classList.contains('comment-input') && activeView && isEditable()) {
             const itemName = e.target.dataset.item;
             const type = e.target.dataset.type;
             const weekIdx = parseInt(e.target.dataset.week);
 
             ensureWeekActual(weekIdx);
-            const bucket = state.weekActuals[weekIdx][type];
+            const bucket = activeView.actuals[weekIdx][type];
             if (!bucket[itemName]) {
                 const expected = 0;
                 bucket[itemName] = { actual: expected, status: 'pending', comment: e.target.value };
             } else {
                 bucket[itemName].comment = e.target.value;
             }
-            saveWeekActuals(state.weekActuals);
+            saveActuals();
         }
     }, true);
 
     // Status button click — toggle confirm
     planner.addEventListener('click', (e) => {
         const btn = e.target.closest('.status-btn');
-        if (!btn) return;
+        if (!btn || !activeView || !isEditable()) return;
 
         const itemName = btn.dataset.item;
         const type = btn.dataset.type;
         const weekIdx = parseInt(btn.dataset.week);
 
         ensureWeekActual(weekIdx);
-        const bucket = state.weekActuals[weekIdx][type];
+        const bucket = activeView.actuals[weekIdx][type];
 
         // Find expected amount
         const allItems = [...allSchedules.primary, ...allSchedules.secondary, ...allSchedules.contributions];
@@ -768,9 +798,8 @@ export function setupPlannerEditing() {
             }
         }
 
-        saveWeekActuals(state.weekActuals);
-        renderWeek(state.budgetCY, state.weekActuals);
-        buildWeekStrip(state.weekActuals);
+        saveActuals();
+        refresh();
     });
 
     // Charge detail expand/collapse
@@ -793,7 +822,7 @@ export function setupPlannerEditing() {
     // Add a charge
     planner.addEventListener('click', (e) => {
         const submit = e.target.closest('.charge-submit');
-        if (!submit) return;
+        if (!submit || !activeView || !isEditable()) return;
         const form = submit.closest('.charges-add');
         if (!form) return;
         const itemName = form.dataset.item;
@@ -811,7 +840,7 @@ export function setupPlannerEditing() {
         const comment = form.querySelector('.charge-comment').value;
 
         ensureWeekActual(weekIdx);
-        const bucket = state.weekActuals[weekIdx][type];
+        const bucket = activeView.actuals[weekIdx][type];
         if (!bucket[itemName]) {
             bucket[itemName] = { actual: 0, status: 'pending', comment: '', charges: [] };
         }
@@ -820,30 +849,28 @@ export function setupPlannerEditing() {
         recomputeFromCharges(bucket[itemName], weekIdx, itemName, type);
 
         openChargeDetails.add(`${type}|${itemName}`);
-        saveWeekActuals(state.weekActuals);
-        renderWeek(state.budgetCY, state.weekActuals);
-        buildWeekStrip(state.weekActuals);
+        saveActuals();
+        refresh();
     });
 
     // Delete a charge
     planner.addEventListener('click', (e) => {
         const del = e.target.closest('.charge-delete');
-        if (!del) return;
+        if (!del || !activeView || !isEditable()) return;
         const itemName = del.dataset.item;
         const type = del.dataset.type;
         const weekIdx = parseInt(del.dataset.week);
         const chargeId = del.dataset.chargeId;
 
-        const bucket = state.weekActuals[weekIdx]?.[type];
+        const bucket = activeView.actuals[weekIdx]?.[type];
         const entry = bucket?.[itemName];
         if (!entry || !Array.isArray(entry.charges)) return;
         entry.charges = entry.charges.filter(c => c.id !== chargeId);
         recomputeFromCharges(entry, weekIdx, itemName, type);
 
         openChargeDetails.add(`${type}|${itemName}`);
-        saveWeekActuals(state.weekActuals);
-        renderWeek(state.budgetCY, state.weekActuals);
-        buildWeekStrip(state.weekActuals);
+        saveActuals();
+        refresh();
     });
 }
 
@@ -869,9 +896,9 @@ function recomputeFromCharges(entry, weekIdx, itemName, type) {
 }
 
 function ensureWeekActual(weekIdx) {
-    if (!state.weekActuals[weekIdx]) {
-        state.weekActuals[weekIdx] = { items: {}, contributions: {} };
+    if (!activeView.actuals[weekIdx]) {
+        activeView.actuals[weekIdx] = { items: {}, contributions: {} };
     }
-    if (!state.weekActuals[weekIdx].items) state.weekActuals[weekIdx].items = {};
-    if (!state.weekActuals[weekIdx].contributions) state.weekActuals[weekIdx].contributions = {};
+    if (!activeView.actuals[weekIdx].items) activeView.actuals[weekIdx].items = {};
+    if (!activeView.actuals[weekIdx].contributions) activeView.actuals[weekIdx].contributions = {};
 }

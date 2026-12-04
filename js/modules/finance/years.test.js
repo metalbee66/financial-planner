@@ -5,7 +5,8 @@
 
 import { FIRST_FINANCE_YEAR, FINANCE_YEAR_KEY, LEGACY_KEYS, budgetKey, actualsKey,
     plannerYearOf, weekIndexInYear, rollBudgetToYear, ensureFinanceYear, runCutover, makeMemStore } from './years.js';
-import { makeDefaultBudget } from '../../data.js';
+import { makeDefaultBudget, getWeekDates } from '../../data.js';
+import { projectEndBalance, calcPaymentSchedule } from './planner.js';
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -176,6 +177,19 @@ test('runCutover: missing budget_<cy> is created from defaults, not a TypeError'
 test('ensureFinanceYear: fresh install before 2026 clamps to 2026', async () => {
     const s = makeMemStore({});
     eq(await ensureFinanceYear(s, new Date(2025,5,1)), { year: 2026, fresh: true });
+});
+
+// ── Planner projections ──
+const projBudget = () => ({ year: 2026, primaryAccountBalance: 1000, primaryCount: 1, income: [], bonuses: [],
+    outgoings: [{ name: 'Out', cycle: 'Weekly', firstPayment: '2026-01-05', weekly: 40, revisions: [] }],
+    contributionItems: [{ name: 'In', cycle: 'Weekly', firstPayment: '2026-01-05', weekly: 100, revisions: [] }] });
+test('projectEndBalance: start balance + net of remaining weeks', () =>
+    eq(projectEndBalance(projBudget(), {}, 2026, 50), 1120));
+test('projectEndBalance: saved actuals override schedule', () =>
+    eq(projectEndBalance(projBudget(), { 51: { items: { Out: { actual: 90 } }, contributions: {} } }, 2026, 50), 1070));
+test('calcPaymentSchedule: 31 Dec 2029 annual payment lands in 2029 week 51', () => {
+    const p = calcPaymentSchedule({ name: 'X', cycle: 'Annually', firstPayment: '2029-12-31', weekly: 1, revisions: [] }, getWeekDates(2029));
+    eq(p[51] > 0, true);
 });
 
 // ── Runner ──
