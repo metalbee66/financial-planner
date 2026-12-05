@@ -1,5 +1,9 @@
 # Family Planner — Changelog
 
+## v2.7.1 — 2026-12-05 — Planner counts actuals in unscheduled weeks
+
+A saved actual now counts in the week it was paid even when the budget schedule doesn't expect a payment that week (e.g. a mortgage paid in week 6 when it is scheduled for week 3). Such rows move into the due group with their actual, status and comment editable, and they feed YTD, the week summary, Brad Savings, the week net, Min Forward Balance and the year-end projection (and so Planner NY's start). Clicking ✓ on an off-schedule row keeps its actual instead of resetting it to the $0 expected. Two new `years.test.js` cases.
+
 ## v2.7 — 2026-12-05 — Year rollover (Budget/Planner CY + NY, automatic cutover, archived years)
 
 Finance data is now keyed by year instead of the hard-coded 2026/2027 pair, so the app rolls into 2027 without a code change.

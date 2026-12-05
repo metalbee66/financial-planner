@@ -228,6 +228,14 @@ test('projectEndBalance: start balance + net of remaining weeks', () =>
     eq(projectEndBalance(projBudget(), {}, 2026, 50), 1120));
 test('projectEndBalance: saved actuals override schedule', () =>
     eq(projectEndBalance(projBudget(), { 51: { items: { Out: { actual: 90 } }, contributions: {} } }, 2026, 50), 1070));
+// Annual outgoing due week 8; Monthly contribution due 7th of each month (week 49 in Dec 2026)
+const offBudget = () => ({ year: 2026, primaryAccountBalance: 1000, primaryCount: 1, income: [], bonuses: [],
+    outgoings: [{ name: 'Ann', cycle: 'Annually', firstPayment: '2026-03-01', weekly: 10, revisions: [] }],
+    contributionItems: [{ name: 'Mon', cycle: 'Monthly', firstPayment: '2026-01-07', weekly: 100, revisions: [] }] });
+test('projectEndBalance: an actual saved in an off-schedule week still counts (liability)', () =>
+    eq(projectEndBalance(offBudget(), { 50: { items: { Ann: { actual: 500 } }, contributions: {} } }, 2026, 50), 500));
+test('projectEndBalance: an actual saved in an off-schedule week still counts (contribution)', () =>
+    eq(projectEndBalance(offBudget(), { 51: { items: {}, contributions: { Mon: { actual: 250 } } } }, 2026, 50), 1250));
 test('calcPaymentSchedule: 31 Dec 2029 annual payment lands in 2029 week 51', () => {
     const p = calcPaymentSchedule({ name: 'X', cycle: 'Annually', firstPayment: '2029-12-31', weekly: 1, revisions: [] }, getWeekDates(2029));
     eq(p[51] > 0, true);

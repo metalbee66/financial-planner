@@ -155,6 +155,10 @@ export function computeSchedules(data, year) {
     };
 }
 
+// A line counts in a week when it is scheduled there or has a saved actual
+// (a payment that landed in an unscheduled week still happened).
+function countsInWeek(expected, saved) { return expected > 0 || !!saved; }
+
 // ── YTD variance computation per item ──
 
 function computeYtdVariance(itemName, type, upToWeek, schedules, weekActuals) {
@@ -166,11 +170,11 @@ function computeYtdVariance(itemName, type, upToWeek, schedules, weekActuals) {
     let ytdExpected = 0, ytdActual = 0;
     for (let w = 0; w <= upToWeek; w++) {
         const exp = match.schedule[w];
-        if (exp > 0) {
+        const wa = weekActuals[w];
+        const bucket = type === 'contributions' ? wa?.contributions : wa?.items;
+        const saved = bucket?.[itemName];
+        if (countsInWeek(exp, saved)) {
             ytdExpected += exp;
-            const wa = weekActuals[w];
-            const bucket = type === 'contributions' ? wa?.contributions : wa?.items;
-            const saved = bucket?.[itemName];
             ytdActual += saved ? saved.actual : exp;
         }
     }
@@ -208,10 +212,10 @@ function getWeekStatus(weekIdx, weekActuals) {
     let hasVariance = false;
 
     allItems.forEach(({ item, schedule }) => {
-        if (schedule[weekIdx] <= 0) return;
-        hasDue = true;
         const key = item.name;
         const actual = wa?.items?.[key] || wa?.contributions?.[key];
+        if (!countsInWeek(schedule[weekIdx], actual)) return;
+        hasDue = true;
         if (!actual || actual.status === 'pending') allConfirmed = false;
         if (actual && actual.status === 'adjusted') hasVariance = true;
     });
@@ -262,9 +266,9 @@ export function renderWeek() {
     for (let wk = 0; wk <= w; wk++) {
         const weekWa = weekActuals[wk] || { items: {}, contributions: {} };
         [...allSchedules.primary, ...allSchedules.secondary].forEach(({ item, schedule }) => {
-            if (schedule[wk] > 0) {
+            const a = weekWa.items?.[item.name];
+            if (countsInWeek(schedule[wk], a)) {
                 ytdExpected += schedule[wk];
-                const a = weekWa.items?.[item.name];
                 ytdActual += a ? a.actual : schedule[wk];
             }
         });
@@ -318,8 +322,8 @@ export function renderWeek() {
     content.appendChild(buildContribSection(allSchedules.contributions, w, wa, weekActuals));
 
     // Week summary card
-    const primaryDue = allSchedules.primary.filter(s => s.schedule[w] > 0);
-    const secondaryDue = allSchedules.secondary.filter(s => s.schedule[w] > 0);
+    const primaryDue = allSchedules.primary.filter(s => countsInWeek(s.schedule[w], wa.items?.[s.item.name]));
+    const secondaryDue = allSchedules.secondary.filter(s => countsInWeek(s.schedule[w], wa.items?.[s.item.name]));
     const allLiabDue = [...primaryDue, ...secondaryDue];
     const weekExpTotal = allLiabDue.reduce((s, d) => s + d.schedule[w], 0);
     const weekActTotal = allLiabDue.reduce((s, d) => {
@@ -376,8 +380,8 @@ function buildSection(title, type, allItems, weekIdx, wa, weekActuals) {
     `;
 
     // Sort: due items first, then zero items
-    const due = allItems.filter(s => s.schedule[weekIdx] > 0);
-    const notDue = allItems.filter(s => s.schedule[weekIdx] <= 0);
+    const due = allItems.filter(s => countsInWeek(s.schedule[weekIdx], wa.items?.[s.item.name]));
+    const notDue = allItems.filter(s => !countsInWeek(s.schedule[weekIdx], wa.items?.[s.item.name]));
 
     const tbody = document.createElement('tbody');
 
@@ -416,7 +420,7 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
     const status = expected === 0 && !saved ? 'none' : (saved ? saved.status : 'pending');
     const comment = saved ? (saved.comment || '') : '';
     const wkVar = actual - expected;
-    const isDue = expected > 0;
+    const isDue = countsInWeek(expected, saved);
     const detailOpen = openChargeDetails.has(`items|${item.name}`);
 
     const ytd = computeYtdVariance(item.name, 'items', weekIdx, allSchedules, weekActuals);
@@ -539,7 +543,7 @@ function buildContribSection(allContribs, weekIdx, wa, weekActuals) {
         const wkVar = actual - expected;
 
         const ytd = computeYtdVariance(item.name, 'contributions', weekIdx, allSchedules, weekActuals);
-        const isDue = expected > 0;
+        const isDue = countsInWeek(expected, saved);
         const detailOpen = openChargeDetails.has(`contributions|${item.name}`);
 
         const tr = document.createElement('tr');
@@ -603,11 +607,8 @@ function computeBradSavings(weekActuals, upToWeek) {
     let total = 0;
     for (let w = 0; w <= upToWeek; w++) {
         const exp = savingsSchedule.schedule[w];
-        if (exp > 0) {
-            const wa = weekActuals[w];
-            const saved = wa?.items?.['Savings - Brad'];
-            total += saved ? saved.actual : exp;
-        }
+        const saved = weekActuals[w]?.items?.['Savings - Brad'];
+        if (countsInWeek(exp, saved)) total += saved ? saved.actual : exp;
     }
     return total;
 }
@@ -620,18 +621,14 @@ export function weekNetFor(schedules, weekActuals, weekIdx) {
 
     let liabilities = 0;
     [...schedules.primary, ...schedules.secondary].forEach(({ item, schedule }) => {
-        if (schedule[weekIdx] > 0) {
-            const saved = wa.items?.[item.name];
-            liabilities += saved ? saved.actual : schedule[weekIdx];
-        }
+        const saved = wa.items?.[item.name];
+        if (countsInWeek(schedule[weekIdx], saved)) liabilities += saved ? saved.actual : schedule[weekIdx];
     });
 
     let contributions = 0;
     schedules.contributions.forEach(({ item, schedule }) => {
-        if (schedule[weekIdx] > 0) {
-            const saved = wa.contributions?.[item.name];
-            contributions += saved ? saved.actual : schedule[weekIdx];
-        }
+        const saved = wa.contributions?.[item.name];
+        if (countsInWeek(schedule[weekIdx], saved)) contributions += saved ? saved.actual : schedule[weekIdx];
     });
 
     return contributions - liabilities;
@@ -793,7 +790,8 @@ export function setupPlannerEditing() {
         } else {
             bucket[itemName].status = bucket[itemName].status === 'confirmed' ? 'pending' : 'confirmed';
             // Don't clobber actual when the row is being driven by charges.
-            if (bucket[itemName].status === 'confirmed' && !(bucket[itemName].charges && bucket[itemName].charges.length > 0)) {
+            // An off-schedule row (expected 0) keeps its actual.
+            if (bucket[itemName].status === 'confirmed' && expected > 0 && !(bucket[itemName].charges && bucket[itemName].charges.length > 0)) {
                 bucket[itemName].actual = expected;
             }
         }
