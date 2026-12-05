@@ -19,6 +19,15 @@ export function renderBudgetTab(data, prefix) {
     renderResidual(data, prefix);
 }
 
+/** Archived budgets render read-only: disable every control except the year picker (CSS hides the add bars via .readonly-archive). */
+export function setBudgetReadOnly(sectionId, on) {
+    const section = document.getElementById(sectionId);
+    section.classList.toggle('readonly-archive', on);
+    section.querySelectorAll('input, select, textarea, button').forEach(c => {
+        if (!c.classList.contains('year-picker')) c.disabled = on;
+    });
+}
+
 // ── Income (with expandable revisions) ──
 
 function renderIncome(data, pfx) {
@@ -315,7 +324,7 @@ function getSection(data, sectionName) {
     return data[sectionName]; // 'income', 'outgoings', 'contributionItems'
 }
 
-export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
+export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
     const section = document.getElementById(sectionId);
     if (!section) return;
 
@@ -335,6 +344,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
 
     section.addEventListener('blur', (e) => {
         if (e.target.classList.contains('currency-input') && !e.target.dataset.field?.startsWith('revision-')) {
+            const data = getData();
             const val = parseCurrency(e.target.value);
             e.target.dataset.raw = val;
             e.target.value = fmtPlain(val);
@@ -348,6 +358,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
     section.addEventListener('change', (e) => {
         const el = e.target;
         if (el.classList.contains('editable') && !el.closest('.detail-row')) {
+            const data = getData();
             applyBudgetChange(el, data, prefix);
             saveFn(data);
             renderBudgetTab(data, prefix);
@@ -358,6 +369,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
     section.addEventListener('click', (e) => {
         const addBtn = e.target.closest('.add-item-btn');
         if (addBtn) {
+            const data = getData();
             const sec = addBtn.dataset.section;
             const y = String(data.year || 2026);
             if (sec === 'outgoings') {
@@ -393,6 +405,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
 
         const addBtn = e.target.closest('.add-revision-btn');
         if (addBtn) {
+            const data = getData();
             const idx = parseInt(addBtn.dataset.index);
             const sec = addBtn.dataset.section;
             const arr = getSection(data, sec);
@@ -408,6 +421,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
 
         const delBtn = e.target.closest('.revision-delete');
         if (delBtn) {
+            const data = getData();
             const idx = parseInt(delBtn.dataset.index);
             const ri = parseInt(delBtn.dataset.rev);
             const sec = delBtn.dataset.section;
@@ -421,6 +435,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
     // Comment editing
     section.addEventListener('blur', (e) => {
         if (e.target.classList.contains('detail-comment')) {
+            const data = getData();
             const idx = parseInt(e.target.dataset.index);
             const sec = e.target.dataset.section;
             getSection(data, sec)[idx].comment = e.target.value;
@@ -432,6 +447,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
     section.addEventListener('change', (e) => {
         const el = e.target;
         if (!el.classList.contains('contrib-autocalc-toggle')) return;
+        const data = getData();
         const idx = parseInt(el.dataset.index);
         const sec = el.dataset.section;
         getSection(data, sec)[idx].autoCalc = el.checked;
@@ -445,6 +461,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
         const el = e.target;
         const field = el.dataset.field;
         if (!field || !field.startsWith('revision-')) return;
+        const data = getData();
         const idx = parseInt(el.dataset.index);
         const ri = parseInt(el.dataset.rev);
         const sec = el.dataset.section;
@@ -466,6 +483,7 @@ export function setupBudgetEditing(sectionId, prefix, data, saveFn) {
     section.addEventListener('blur', (e) => {
         const el = e.target;
         if (el.dataset.field === 'revision-weekly' && el.classList.contains('currency-input')) {
+            const data = getData();
             const val = parseCurrency(el.value);
             const idx = parseInt(el.dataset.index);
             const ri = parseInt(el.dataset.rev);

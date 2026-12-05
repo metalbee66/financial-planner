@@ -3484,6 +3484,64 @@ test.describe('In-browser data-layer unit suite', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+test.describe('Year rollover — planner live view', () => {
+    test('balance edit saves the live state.budgetCY, not a stale reference', async ({ page }) => {
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+        await expect(page.locator('#primary-acct-balance')).toBeVisible();
+        // Simulate the realtime listener reassigning state.budgetCY after the planner rendered
+        await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            const copy = JSON.parse(JSON.stringify(state.budgetCY));
+            copy.outgoings[0].name = 'ZZ Remote Edit';
+            state.budgetCY = copy;
+        });
+        const input = page.locator('#primary-acct-balance');
+        await input.fill('1234');
+        await input.blur();
+        const saved = await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            return JSON.parse(localStorage.getItem('budget_' + state.financeYear));
+        });
+        expect(saved.outgoings[0].name).toBe('ZZ Remote Edit');
+        expect(saved.primaryAccountBalance).toBe(1234);
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Budget tab — live budget after remote update', () => {
+    // Pinned before cutover so the clock never moves the finance year under the test.
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    for (const [label, sectionId, stateKey, yearOffset] of [['CY', 'budget-cy', 'budgetCY', 0], ['NY', 'budget-ny', 'budgetNY', 1]]) {
+        test(`${label}: an edit after a remote update keeps the remote change`, async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            await page.reload();
+            await page.locator('.top-nav-btn[data-module="finance"]').click();
+            await page.locator(`.sub-tab-btn[data-sub-tab="${sectionId}"]`).click();
+            const input = page.locator(`#${sectionId} input.currency-input[data-field="income"]`).first();
+            await expect(input).toBeVisible();
+            // Simulate the realtime listener reassigning the budget after it rendered
+            await page.evaluate(async (key) => {
+                const { state } = await import('/js/state.js');
+                const copy = JSON.parse(JSON.stringify(state[key]));
+                copy.outgoings[0].name = 'ZZ Remote Edit';
+                state[key] = copy;
+            }, stateKey);
+            await input.focus();
+            await input.fill('1234');
+            await input.blur();
+            const saved = await page.evaluate(async (off) => {
+                const { state } = await import('/js/state.js');
+                return JSON.parse(localStorage.getItem('budget_' + (state.financeYear + off)));
+            }, yearOffset);
+            expect(saved.outgoings[0].name).toBe('ZZ Remote Edit');
+            expect(JSON.stringify(saved.income)).toContain('1234');
+        });
+    }
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 test.describe('Phase 0 — Module shell regression', () => {
 
     test('both top-level tabs mount without console errors', async ({ page }) => {
@@ -3820,8 +3878,15 @@ test.describe('v2.4 bank-api — HSBC inbox', () => {
     });
 
     test('GL-assign + Apply stores the hash so the row disappears from the inbox on reload', async ({ page }) => {
+        // Dated today (browser clock) so the transaction is always in the current finance year,
+        // whatever year the suite runs in. A fixed date stops applying once its year is archived.
+        const today = await page.evaluate(() => {
+            const d = new Date();
+            const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+            return `${d.getDate()} ${mon} ${d.getFullYear()}`;
+        });
         await seedBankInboxTransactions(page, [
-            inboxTxRow({ dateStr: '25 May 2026', amount: 12.5, details: 'COFFEE SHOP', account: 'hsbc-everyday', source: 'HSBC' }),
+            inboxTxRow({ dateStr: today, amount: 12.5, details: 'COFFEE SHOP', account: 'hsbc-everyday', source: 'HSBC' }),
         ]);
         await page.reload();
         await page.waitForSelector('#module-host', { state: 'attached' });
@@ -4040,5 +4105,505 @@ test.describe('v2.4 bank-api — auto-populated balances', () => {
         await mentone.fill('900000');
         await mentone.blur();
         await expect(totalAssets).toHaveText(/^\$\s*901,000\.00$/);
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Year rollover — storage + cutover', () => {
+    const LEGACY = ['budget_cy26', 'budget_ny27', 'week_actuals_cy26'];
+    // Tests that expect no cutover pin the clock here, so they don't change meaning once 2027 starts.
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    // Swap this origin's finance keys for the pre-rollover legacy ones (built in-page from makeDefaultBudget).
+    // The NY copy carries 2026 dates, as if Brad had copied CY into it, so the migration must roll it.
+    // Drops finance_year (written by the beforeEach boot) so the next boot migrates. Returns the seeded JSON.
+    async function seedLegacy(page) {
+        return page.evaluate(async () => {
+            const { makeDefaultBudget } = await import('/js/data.js');
+            const cy = makeDefaultBudget(2026);
+            cy.primaryAccountBalance = 12345.67;
+            const ny = { ...makeDefaultBudget(2026), year: 2027 };
+            const wa = { 3: { items: { Groceries: { actual: 99, status: 'adjusted', comment: '', charges: [] } }, contributions: {} } };
+            for (const k of Object.keys(localStorage)) {
+                if (k === 'finance_year' || k.startsWith('budget_') || k.startsWith('week_actuals_')) localStorage.removeItem(k);
+            }
+            localStorage.setItem('budget_cy26', JSON.stringify(cy));
+            localStorage.setItem('budget_ny27', JSON.stringify(ny));
+            localStorage.setItem('week_actuals_cy26', JSON.stringify(wa));
+            return { budget_cy26: localStorage.getItem('budget_cy26'), budget_ny27: localStorage.getItem('budget_ny27'), week_actuals_cy26: localStorage.getItem('week_actuals_cy26') };
+        });
+    }
+
+    const readKeys = (page, keys) => page.evaluate(ks => Object.fromEntries(ks.map(k => [k, JSON.parse(localStorage.getItem(k))])), keys);
+    const rawKeys = (page, keys) => page.evaluate(ks => Object.fromEntries(ks.map(k => [k, localStorage.getItem(k)])), keys);
+
+    async function rebootApp(page) {
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+    }
+
+    // checkCutover reloads the page once the marker has moved; reads during the reload may throw.
+    async function expectFinanceYearAfterReload(page, year) {
+        await expect.poll(async () => {
+            try { return (await readKeys(page, ['finance_year'])).finance_year; } catch { return null; }
+        }).toEqual({ current: year });
+        await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+    }
+
+    test('migration: legacy keys → finance_year 2026 + budget_2026/2027 + week_actuals_2026, legacy keys unchanged', async ({ page }) => {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        const seeded = await seedLegacy(page);
+        await rebootApp(page);
+
+        const got = await readKeys(page, ['finance_year', 'budget_2026', 'budget_2027', 'week_actuals_2026']);
+        expect(got.finance_year).toEqual({ current: 2026 });
+        expect(got.budget_2026).toEqual(JSON.parse(seeded.budget_cy26));
+        const expectedNY = await page.evaluate(async (ny) => (await import('/js/modules/finance/years.js')).rollBudgetToYear(JSON.parse(ny), 2027), seeded.budget_ny27);
+        expect(got.budget_2027).toEqual(expectedNY);
+        expect(got.budget_2027.outgoings.find(o => o.name === 'Holiday Fund').firstPayment).toBe('2027-08-31');
+        expect(got.week_actuals_2026).toEqual(JSON.parse(seeded.week_actuals_cy26));
+        expect(await rawKeys(page, LEGACY)).toEqual(seeded);
+    });
+
+    test('cutover at boot: clock 2027-01-04 09:00 → finance_year 2027, budget_2028 exists, budget_2026 unchanged', async ({ page }) => {
+        await page.clock.install({ time: new Date('2027-01-04T09:00:00') });
+        const seeded = await seedLegacy(page);
+        await rebootApp(page);
+
+        const got = await readKeys(page, ['finance_year', 'budget_2026', 'budget_2027', 'budget_2028']);
+        expect(got.finance_year).toEqual({ current: 2027 });
+        expect(got.budget_2028).not.toBeNull();
+        expect(got.budget_2028.year).toBe(2028);
+        expect(got.budget_2026).toEqual(JSON.parse(seeded.budget_cy26));
+        // The new CY starts from where the old one ended.
+        expect(got.budget_2027.primaryAccountBalance).toBe(12345.67);
+        expect(await rawKeys(page, LEGACY)).toEqual(seeded);
+    });
+
+    test('cutover while open, on focus: clock 2027-01-03 23:50, fastForward 15 min (before the hourly check) + window focus → finance_year 2027', async ({ page }) => {
+        await page.clock.install({ time: new Date('2027-01-03T23:50:00') });
+        await seedLegacy(page);
+        await rebootApp(page);
+        expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2026 });
+
+        await page.clock.fastForward('15:00');
+        expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2026 }); // no timer ran it
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+        await expectFinanceYearAfterReload(page, 2027);
+        expect((await readKeys(page, ['budget_2028'])).budget_2028).not.toBeNull();
+    });
+
+    test('cutover while open, hourly: clock 2027-01-03 23:30, fastForward 2h with no focus → finance_year 2027', async ({ page }) => {
+        await page.clock.install({ time: new Date('2027-01-03T23:30:00') });
+        await seedLegacy(page);
+        await rebootApp(page);
+        expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2026 });
+
+        await page.clock.fastForward('02:00:00');
+
+        await expectFinanceYearAfterReload(page, 2027);
+        expect((await readKeys(page, ['budget_2028'])).budget_2028).not.toBeNull();
+    });
+
+    test('budget save to an archived year is refused', async ({ page }) => {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        // Drop the finance keys the beforeEach boot wrote (on the real clock), so this boot settles on 2026.
+        await page.evaluate(() => {
+            for (const k of Object.keys(localStorage)) {
+                if (k === 'finance_year' || k.startsWith('budget_') || k.startsWith('week_actuals_')) localStorage.removeItem(k);
+            }
+        });
+        await rebootApp(page);
+        const res = await page.evaluate(async () => {
+            const { saveBudget, makeDefaultBudget } = await import('/js/data.js');
+            return {
+                archived: saveBudget(2025, makeDefaultBudget(2025)),
+                current: saveBudget(2026, makeDefaultBudget(2026)),
+            };
+        });
+        expect(res.archived).toBe(false);
+        expect(res.current).toBe(true);
+        const got = await rawKeys(page, ['budget_2025', 'budget_2026']);
+        expect(got.budget_2025).toBeNull();
+        expect(got.budget_2026).not.toBeNull();
+    });
+
+    // The real SDK is blocked, so the Firebase adapter runs against this in-page fake. Like RTDB, a
+    // transaction's first run sees the local cache (null unless something listens there) and reruns
+    // with the server value on a mismatch. The tree survives reloads (sessionStorage), as a server would.
+    // `__fake.writes` lists every path written this page load, relative to the household.
+    // `__fake.setAt(path, v)` writes as another browser would; `__fake.setConnected(v)` flips the connection;
+    // `__fake.hold = new Set([path])` delays reads of those full paths until `__fake.release()`;
+    // `deny` lists household keys whose reads fail with permission_denied.
+    function installFakeFirebase({ tree, connected, deny }) {
+        const saved = sessionStorage.getItem('__fakeTree');
+        const fake = window.__fake = { tree: saved ? JSON.parse(saved) : tree, writes: [], connected };
+        const denied = new Set(deny.map(k => 'household/family/' + k));
+        const listeners = [];
+        const segs = p => p.split('/').filter(Boolean);
+        const clone = v => (v === undefined || v === null ? null : JSON.parse(JSON.stringify(v)));
+        const isEmpty = v => v === null || (typeof v === 'object' && Object.keys(v).length === 0);
+        function getAt(path) {
+            if (path === '.info/connected') return fake.connected;
+            let n = fake.tree;
+            for (const s of segs(path)) {
+                if (n === null || typeof n !== 'object' || !(s in n)) return null;
+                n = n[s];
+            }
+            return isEmpty(n) ? null : clone(n);
+        }
+        const snap = v => ({ exists: () => v !== null, val: () => clone(v) });
+        function notify() {
+            for (const l of listeners) {
+                const cur = getAt(l.path), j = JSON.stringify(cur);
+                if (j !== l.last) { l.last = j; setTimeout(() => l.cb(snap(cur))); }
+            }
+        }
+        function setAt(path, v) {
+            fake.writes.push(path.replace(/^household\/family\//, ''));
+            const ss = segs(path);
+            let n = fake.tree;
+            for (const s of ss.slice(0, -1)) { if (!n[s] || typeof n[s] !== 'object') n[s] = {}; n = n[s]; }
+            const last = ss[ss.length - 1];
+            if (isEmpty(clone(v))) delete n[last]; else n[last] = clone(v);
+            sessionStorage.setItem('__fakeTree', JSON.stringify(fake.tree));
+            notify();
+        }
+        fake.setAt = setAt;
+        fake.setConnected = v => { fake.connected = v; notify(); };
+        // Reads of paths in `fake.hold` wait until `fake.release()` (a slow server).
+        fake.hold = null;
+        const held = [];
+        fake.release = () => { fake.hold = null; held.splice(0).forEach(go => go()); };
+        const read = path => new Promise((res, rej) => {
+            const go = () => setTimeout(() =>
+                denied.has(path) ? rej(new Error('permission_denied')) : res(snap(getAt(path))));
+            if (fake.hold && fake.hold.has(path)) held.push(go); else go();
+        });
+        const ref = path => ({
+            on(ev, cb) { const v = getAt(path); listeners.push({ path, cb, last: JSON.stringify(v) }); setTimeout(() => cb(snap(v))); return cb; },
+            off(ev, cb) { const i = listeners.findIndex(l => l.path === path && l.cb === cb); if (i >= 0) listeners.splice(i, 1); },
+            once() { return read(path); },
+            get() { return read(path); },
+            set(v) { setAt(path, v); return Promise.resolve(); },
+            remove() { setAt(path, null); return Promise.resolve(); },
+            async transaction(fn) {
+                let input = listeners.some(l => l.path === path) ? getAt(path) : null;
+                for (;;) {
+                    await null;
+                    const out = fn(clone(input));
+                    if (out === undefined) return { committed: false, snapshot: snap(getAt(path)) };
+                    const server = getAt(path);
+                    if (JSON.stringify(server) !== JSON.stringify(input)) { input = server; continue; }
+                    setAt(path, out);
+                    return { committed: true, snapshot: snap(getAt(path)) };
+                }
+            },
+        });
+        const auth = () => ({
+            onAuthStateChanged(cb) { import('/js/firebase-config.js').then(m => cb({ email: m.ALLOWED_EMAILS[0] })); },
+            signOut() { return Promise.resolve(); },
+        });
+        auth.GoogleAuthProvider = function () {};
+        window.firebase = { initializeApp: () => ({}), database: () => ({ ref }), auth };
+    }
+
+    test.describe('Firebase adapter (fake RTDB)', () => {
+        // Keys only the "push defaults" branch writes at boot.
+        const DEFAULTS_ONLY = ['gl_mappings', 'bank_inbox'];
+        const FINANCE_KEY = /^(finance_year|budget_|week_actuals_)/;
+        const FAILED_MSG = "Finance couldn't load from the server — finance changes won't be saved. Reload to retry.";
+
+        async function budgets(page, spec) {
+            return page.evaluate(async (spec) => {
+                const { makeDefaultBudget } = await import('/js/data.js');
+                return Object.fromEntries(Object.entries(spec).map(([k, y]) => {
+                    const b = makeDefaultBudget(y);
+                    b.primaryAccountBalance = 1000 * y + 0.5;
+                    return [k, b];
+                }));
+            }, spec);
+        }
+        // Seeds `details` too, else initialSync's (pre-existing) Details seeding writes it.
+        async function bootWithFake(page, family, { connected = true, deny = [] } = {}) {
+            const details = await page.evaluate(async () => (await import('/js/modules/details/data.js')).sanitiseDetails(null));
+            await page.addInitScript(installFakeFirebase, { tree: { household: { family: { details, ...family } } }, connected, deny });
+            await page.reload();
+        }
+        const fakeState = page => page.evaluate(() => ({ family: window.__fake.tree.household.family, writes: window.__fake.writes }));
+        const appState = page => page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            return { financeYear: state.financeYear, cyYear: state.budgetCY.year, glMappings: state.glMappings };
+        });
+
+        test('migrates the legacy keys on the server, writes nothing else', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const b = await budgets(page, { budget_cy26: 2026, budget_ny27: 2027 });
+            const wa = { 3: { items: { Groceries: { actual: 99, status: 'adjusted', comment: '', charges: [] } }, contributions: {} } };
+            await bootWithFake(page, { ...b, week_actuals_cy26: wa });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            expect(family.finance_year).toEqual({ current: 2026 });
+            expect(family.budget_2026).toEqual(b.budget_cy26);
+            expect(family.budget_2027).toEqual(b.budget_ny27);
+            expect(family.week_actuals_2026).toEqual(wa);
+            expect(family.budget_cy26).toEqual(b.budget_cy26);
+            expect([...new Set(writes)].sort()).toEqual(['budget_2026', 'budget_2027', 'finance_year', 'week_actuals_2026']);
+            expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2026 });
+        });
+
+        test('existing household missing budget_<cy+1>: writes that default only, never the defaults branch; server keys mirrored locally', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const b = await budgets(page, { budget_2026: 2026 });
+            const wa = { 5: { items: {}, contributions: { 'Brad Regular': { actual: 1, status: 'adjusted', comment: '', charges: [] } } } };
+            await bootWithFake(page, { finance_year: { current: 2026 }, ...b, week_actuals_2026: wa });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            const def2027 = await page.evaluate(async () => (await import('/js/data.js')).makeDefaultBudget(2027));
+            expect(family.budget_2027).toEqual(def2027);
+            expect(family.budget_2026).toEqual(b.budget_2026);
+            expect(writes).toEqual(['budget_2027']);
+            // M5: what came from the server is mirrored, so the next local pre-render isn't stale.
+            const local = await readKeys(page, ['finance_year', 'budget_2026', 'week_actuals_2026']);
+            expect(local.finance_year).toEqual({ current: 2026 });
+            expect(local.budget_2026.primaryAccountBalance).toBe(b.budget_2026.primaryAccountBalance);
+            expect(local.week_actuals_2026).toEqual(wa);
+        });
+
+        test('cutover at boot: marker moves by transaction, balance carried, no legacy or default writes', async ({ page }) => {
+            await page.clock.install({ time: new Date('2027-01-04T09:00:00') });
+            const b = await budgets(page, { budget_2026: 2026, budget_2027: 2027 });
+            await bootWithFake(page, { finance_year: { current: 2026 }, ...b });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            const { family, writes } = await fakeState(page);
+            expect(family.finance_year).toEqual({ current: 2027 });
+            expect(family.budget_2028.year).toBe(2028);
+            expect(family.budget_2027.primaryAccountBalance).toBe(b.budget_2026.primaryAccountBalance);
+            expect(family.budget_2026).toEqual(b.budget_2026);
+            expect(writes.filter(w => w.startsWith('budget_cy') || w.startsWith('budget_ny') || w.includes('_cy26') || DEFAULTS_ONLY.includes(w))).toEqual([]);
+            expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2027 });
+        });
+
+        test('another browser moves finance_year: this page reloads into the new year', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const b = await budgets(page, { budget_2026: 2026, budget_2027: 2027, budget_2028: 2028 });
+            await bootWithFake(page, { finance_year: { current: 2026 }, budget_2026: b.budget_2026, budget_2027: b.budget_2027 });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+            expect((await appState(page)).financeYear).toBe(2026);
+
+            await page.evaluate((b28) => {
+                window.__beforeReload = true;
+                window.__fake.setAt('household/family/budget_2028', b28);
+                window.__fake.setAt('household/family/finance_year', { current: 2027 });
+            }, b.budget_2028);
+
+            await page.waitForFunction(() => !window.__beforeReload && window.__fake);
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+            await expect.poll(async () => (await appState(page)).financeYear).toBe(2027);
+            expect((await appState(page)).cyYear).toBe(2027);
+            expect((await readKeys(page, ['finance_year'])).finance_year).toEqual({ current: 2027 });
+        });
+
+        test('year step fails: waits for a connection, then finance is read-only with a notice, other keys still load, no finance writes', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const b = await budgets(page, { budget_2026: 2026, budget_2027: 2027 });
+            const gl = { 'TEST PAYEE': 'Groceries' };
+            await bootWithFake(page, { finance_year: { current: 2026 }, ...b, gl_mappings: gl },
+                { connected: false, deny: ['finance_year'] });
+            await page.waitForFunction(() => window.__fake);
+
+            // No timeout: offline, it keeps waiting and writes nothing.
+            await page.clock.fastForward('05:00');
+            await expect(page.locator('.top-nav-btn')).toHaveCount(0);
+            expect((await fakeState(page)).writes).toEqual([]);
+
+            // Connected, but the rules refuse finance_year: the year step rejects.
+            await page.evaluate(() => window.__fake.setConnected(true));
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+            await expect(page.getByRole('alert')).toHaveText(FAILED_MSG);
+            await page.clock.fastForward('00:05'); // well past any toast
+            await expect(page.getByRole('alert')).toBeVisible();
+
+            const res = await page.evaluate(async () => {
+                const d = await import('/js/data.js');
+                const { state } = await import('/js/state.js');
+                d.saveBudgetCY(state.budgetCY);
+                d.saveBudgetNY(state.budgetNY);
+                d.saveWeekActuals(state.weekActuals);
+                window.dispatchEvent(new Event('focus'));
+                return {
+                    cy: d.saveBudget(state.financeYear, state.budgetCY),
+                    wa: d.saveWeekActualsFor(state.financeYear, {}),
+                };
+            });
+            expect(res).toEqual({ cy: false, wa: false });
+            expect((await appState(page)).glMappings).toEqual(gl);
+            const { family, writes } = await fakeState(page);
+            expect(writes.filter(w => FINANCE_KEY.test(w))).toEqual([]);
+            expect(family.budget_2026).toEqual(b.budget_2026);
+        });
+
+        test('server budget of the wrong shape or year: kept on the server, saves refused, notice shown', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const noOutgoings = { year: 2026, primaryAccountBalance: 42 };
+            const wrongYear = (await budgets(page, { x: 2028 })).x; // stored under budget_2027
+            await bootWithFake(page, { finance_year: { current: 2026 }, budget_2026: noOutgoings, budget_2027: wrongYear });
+            await page.locator('.top-nav-btn[data-module="finance"]').waitFor();
+
+            await expect(page.getByRole('alert')).toHaveText(FAILED_MSG);
+            const res = await page.evaluate(async () => {
+                const d = await import('/js/data.js');
+                const { state } = await import('/js/state.js');
+                d.saveBudgetCY(state.budgetCY);
+                d.saveBudgetNY(state.budgetNY);
+                return {
+                    cy: d.saveBudget(state.financeYear, state.budgetCY),
+                    ny: d.saveBudget(state.financeYear + 1, state.budgetNY),
+                };
+            });
+            expect(res).toEqual({ cy: false, ny: false });
+            const { family, writes } = await fakeState(page);
+            expect(writes.filter(w => FINANCE_KEY.test(w))).toEqual([]);
+            expect(family.budget_2026).toEqual(noOutgoings);
+            expect(family.budget_2027).toEqual(wrongYear);
+        });
+
+        test('a slow archive load does not replace Planner NY', async ({ page }) => {
+            await page.clock.install({ time: BEFORE_CUTOVER });
+            const b = await budgets(page, { budget_2026: 2026, budget_2027: 2027, budget_2028: 2028 });
+            await bootWithFake(page, { finance_year: { current: 2027 }, ...b });
+            await page.locator('.top-nav-btn[data-module="finance"]').click();
+
+            await page.evaluate(() => { window.__fake.hold = new Set(['household/family/budget_2026']); });
+            await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+            await page.locator('#planner select.year-picker').selectOption('2026');
+            await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+            // Let the 2026 load finish after the switch to NY.
+            await page.evaluate(() => { window.__fake.release(); return new Promise(r => setTimeout(r, 200)); });
+
+            await expect(page.locator('#planner .archive-banner')).toHaveCount(0);
+            await expect(page.locator('#planner .actual-input')).toHaveCount(0);
+            await expect(page.locator('#planner select.year-picker')).toHaveCount(0);
+        });
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Year rollover — finance UI', () => {
+    // Pinned before the 2027 cutover so the seeded CY 2027 is not treated as already rolled.
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    // CY 2027 with 2026 archived and 2028 as NY. week_actuals_2026 carries a marker so edits are visible.
+    async function seedYears(page) {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        await page.evaluate(async () => {
+            const { makeDefaultBudget } = await import('/js/data.js');
+            for (const k of Object.keys(localStorage)) {
+                if (k === 'finance_year' || k.startsWith('budget_') || k.startsWith('week_actuals_')) localStorage.removeItem(k);
+            }
+            localStorage.setItem('finance_year', JSON.stringify({ current: 2027 }));
+            for (const y of [2026, 2027, 2028]) {
+                const b = makeDefaultBudget(y);
+                b.primaryAccountBalance = 20000 + y;
+                localStorage.setItem('budget_' + y, JSON.stringify(b));
+            }
+            localStorage.setItem('week_actuals_2026', JSON.stringify({ 0: { items: {}, contributions: {} } }));
+        });
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+    }
+
+    const readJson = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
+
+    test('tab labels follow finance_year', async ({ page }) => {
+        await seedYears(page);
+        await expect(page.locator('#module-finance .sub-tab-btn')).toHaveText(
+            ['Budget CY27', 'Budget NY28', 'Planner CY27', 'Planner NY28', 'Accounts', 'Import']);
+        await expect(page.locator('#budget-cy .income-header')).toHaveText('CY 2027 - Income');
+        await expect(page.locator('#budget-ny .income-header')).toHaveText('NY 2028 - Income');
+    });
+
+    test('Budget CY archive is read-only', async ({ page }) => {
+        await seedYears(page);
+        const input = page.locator('#budget-cy input.currency-input').first();
+        await expect(input).toBeEnabled();
+        await page.locator('#budget-cy select.year-picker').selectOption('2026');
+        await expect(page.locator('#budget-cy .archive-banner')).toHaveText('2026 — archived, read-only');
+        await expect(input).toBeDisabled();
+        await expect(page.locator('#budget-cy .add-item-bar').first()).toBeHidden();
+        await page.locator('#budget-cy select.year-picker').selectOption('2027');
+        await expect(page.locator('#budget-cy .archive-banner')).toHaveCount(0);
+        await expect(input).toBeEnabled();
+        await expect(page.locator('#budget-cy .add-item-bar').first()).toBeVisible();
+    });
+
+    test('Planner CY archive keeps actuals editable', async ({ page }) => {
+        await seedYears(page);
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+        await page.locator('#planner select.year-picker').selectOption('2026');
+        await expect(page.locator('#planner .archive-banner')).toHaveText('2026 — archived budget; actuals still editable');
+        await expect(page.locator('#primary-acct-balance')).toHaveCount(0);
+        const before27 = await page.evaluate(() => localStorage.getItem('week_actuals_2027'));
+        const input = page.locator('#planner .actual-input').first();
+        await input.fill('777');
+        await input.blur();
+        const wa = await readJson(page, 'week_actuals_2026');
+        const entries = [...Object.values(wa[0].items), ...Object.values(wa[0].contributions)];
+        expect(entries.some(e => e.actual === 777)).toBe(true);
+        expect(await page.evaluate(() => localStorage.getItem('week_actuals_2027'))).toBe(before27);
+    });
+
+    test('Planner NY is look-ahead', async ({ page }) => {
+        await seedYears(page);
+        await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+        await expect(page.locator('#planner')).toBeVisible();
+        await expect(page.locator('#planner .summary-value').first()).toBeVisible();
+        await expect(page.locator('#planner .actual-input')).toHaveCount(0);
+        await expect(page.locator('#primary-acct-balance')).toHaveCount(0);
+        await expect(page.locator('#planner select.year-picker')).toHaveCount(0);
+    });
+
+    test('Planner NY starts from CY projected end', async ({ page }) => {
+        await seedYears(page);
+        const expected = await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            const { getCurrentWeekIndex } = await import('/js/data.js');
+            const { projectEndBalance } = await import('/js/modules/finance/planner.js');
+            return projectEndBalance(state.budgetCY, state.weekActuals, state.financeYear, getCurrentWeekIndex(state.financeYear));
+        });
+        await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+        const digits = s => s.replace(/[^0-9.-]/g, '');
+        const text = await page.locator('#planner .summary-value').first().innerText();
+        expect(digits(text)).toBe(expected.toFixed(2));
+    });
+
+    test('a remote CY update does not re-render an archived Budget CY', async ({ page }) => {
+        await seedYears(page);
+        await page.locator('#budget-cy select.year-picker').selectOption('2026');
+        await expect(page.locator('#budget-cy .archive-banner')).toBeVisible();
+        await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            const { applyRemoteBudgetCY } = await import('/js/firebase-sync.js');
+            const copy = JSON.parse(JSON.stringify(state.budgetCY));
+            copy.income[0].weekly = 4321;
+            applyRemoteBudgetCY(copy);
+        });
+        await expect(page.locator('#budget-cy .archive-banner')).toBeVisible();
+        await expect(page.locator('#budget-cy input.currency-input').first()).toBeDisabled();
+        await page.locator('#budget-cy select.year-picker').selectOption('2027');
+        await expect(page.locator('#budget-cy input.currency-input').first()).toHaveValue(/4,?321/);
+    });
+
+    test('a year that cannot be loaded keeps the current year on screen', async ({ page }) => {
+        await seedYears(page);
+        await page.evaluate(() => localStorage.removeItem('budget_2026'));
+        await page.locator('#budget-cy select.year-picker').selectOption('2026');
+        await expect(page.locator('#toast')).toContainText("Couldn't load 2026");
+        await expect(page.locator('#budget-cy select.year-picker')).toHaveValue('2027');
+        await expect(page.locator('#budget-cy .archive-banner')).toHaveCount(0);
     });
 });

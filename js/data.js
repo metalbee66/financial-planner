@@ -3,6 +3,9 @@
  */
 
 import { fbSave } from './firebase-sync.js';
+import { state } from './state.js';
+// Circular (years.js imports getYearStart from here): use these only inside functions.
+import { FIRST_FINANCE_YEAR, budgetKey, actualsKey } from './modules/finance/years.js';
 
 export const PAY_CYCLES = ['Weekly', 'Fortnightly', 'Monthly', 'Bi-Monthly', 'Quarterly', 'Bi-Annually', 'Annually'];
 export const WEEKS_PER_YEAR = 52;
@@ -298,9 +301,6 @@ export function makeDefaultBudget(year) {
     };
 }
 
-export const DEFAULT_CY = makeDefaultBudget(2026);
-export const DEFAULT_NY = makeDefaultBudget(2027);
-
 // ── Persistence ──
 //
 // Save functions always write to localStorage AND conditionally push to
@@ -316,28 +316,73 @@ export function loadData(key) {
     return null;
 }
 
-export function loadBudgetCY() {
-    return migrateBudget(loadData('budget_cy26') || JSON.parse(JSON.stringify(DEFAULT_CY)));
+/** Budget for `year` from localStorage (migrated), or null when absent. */
+export function loadBudget(year) {
+    const data = loadData(budgetKey(year));
+    return data ? migrateBudget(data) : null;
 }
-export function loadBudgetNY() {
-    return migrateBudget(loadData('budget_ny27') || JSON.parse(JSON.stringify(DEFAULT_NY)));
-}
-export function loadWeekActuals() {
-    return migrateWeekActuals(loadData('week_actuals_cy26') || {});
+/** Week actuals for `year` from localStorage (migrated), `{}` when absent. */
+export function loadWeekActualsFor(year) {
+    return migrateWeekActuals(loadData(actualsKey(year)) || {});
 }
 
-export function saveBudgetCY(data) {
-    recomputeAutoCalcContributions(data);
-    fbSave('budget_cy26', data);
-    showToast('Saved');
+export function loadBudgetCY() {
+    const y = state.financeYear;
+    return loadBudget(y) || migrateBudget(makeDefaultBudget(y));
 }
-export function saveBudgetNY(data) {
-    recomputeAutoCalcContributions(data);
-    fbSave('budget_ny27', data);
-    showToast('Saved');
+export function loadBudgetNY() {
+    const y = state.financeYear + 1;
+    return loadBudget(y) || migrateBudget(makeDefaultBudget(y));
 }
-export function saveWeekActuals(data) {
-    fbSave('week_actuals_cy26', data);
+export function loadWeekActuals() {
+    return loadWeekActualsFor(state.financeYear);
+}
+
+/** Save a budget. Only CY and NY are writable; archived years are read-only. */
+export function saveBudget(year, data) {
+    const cy = state.financeYear;
+    if (state.financeSaveBlocked) {
+        console.error(`saveBudget: refused year ${year} (finance didn't load from the server this session)`);
+        return false;
+    }
+    if (year !== cy && year !== cy + 1) {
+        console.error(`saveBudget: refused year ${year} (CY is ${cy})`);
+        return false;
+    }
+    recomputeAutoCalcContributions(data);
+    fbSave(budgetKey(year), data);
+    showToast('Saved');
+    return true;
+}
+/** Save week actuals. NY has no actuals; years before FIRST_FINANCE_YEAR don't exist. */
+export function saveWeekActualsFor(year, data) {
+    if (state.financeSaveBlocked) {
+        console.error(`saveWeekActualsFor: refused year ${year} (finance didn't load from the server this session)`);
+        return false;
+    }
+    if (!(year >= FIRST_FINANCE_YEAR && year <= state.financeYear)) {
+        console.error(`saveWeekActualsFor: refused year ${year} (CY is ${state.financeYear})`);
+        return false;
+    }
+    fbSave(actualsKey(year), data);
+    return true;
+}
+
+export function saveBudgetCY(data) { saveBudget(state.financeYear, data); }
+export function saveBudgetNY(data) { saveBudget(state.financeYear + 1, data); }
+export function saveWeekActuals(data) { saveWeekActualsFor(state.financeYear, data); }
+
+/** A message that stays on screen (unlike showToast) until the page reloads. */
+export function showPersistentNotice(msg) {
+    let el = document.getElementById('persistent-notice');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'persistent-notice';
+        el.className = 'persistent-notice';
+        el.setAttribute('role', 'alert');
+        document.getElementById('module-host').before(el);
+    }
+    el.textContent = msg;
 }
 
 export function showToast(msg) {

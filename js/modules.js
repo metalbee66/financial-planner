@@ -22,7 +22,7 @@ export const MODULES = [
         mount: mountFinance,
         // Firebase RTDB keys this module reads/writes (informational; useful
         // for future per-module sync wiring or admin tooling).
-        dataKeys: ['budget_cy26', 'budget_ny27', 'week_actuals_cy26', 'accounts_data', 'gl_mappings', 'imported_tx_hashes'],
+        dataKeys: ['finance_year', 'budget_<year>', 'week_actuals_<year>', 'accounts_data', 'gl_mappings', 'imported_tx_hashes'],
     },
     {
         id: 'projects',

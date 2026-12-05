@@ -33,11 +33,13 @@
         import { runProjectsDataTests } from './js/modules/projects/data.test.js';
         import { runDataTests } from './js/data.test.js';
         import { runDetailsDataTests } from './js/modules/details/data.test.js';
+        import { runYearsTests } from './js/modules/finance/years.test.js';
 
         const sections = [
             { title: 'Projects — data layer', run: runProjectsDataTests },
             { title: 'Family Planner — bank inbox + HSBC parser', run: runDataTests },
             { title: 'Details — data layer', run: runDetailsDataTests },
+            { title: 'Finance — years + rollover', run: runYearsTests },
         ];
 
         const out = document.getElementById('test-output');
