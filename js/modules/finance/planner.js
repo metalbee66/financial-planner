@@ -4,7 +4,7 @@
 
 import {
     getWeekDates, getYearStart, getCurrentWeekIndex, getEffectiveWeekly, cycleToPeriodAmount,
-    fmt, fmtPlain, fmtSigned,
+    fmt, fmtSigned, fmtField, acct,
     parseCurrency, saveBudgetCY, saveWeekActualsFor,
     sumCharges, makeCharge,
 } from '../../data.js';
@@ -285,8 +285,8 @@ export function renderWeek() {
             <span class="summary-label">Primary Account ${weekLabel}</span>
             <span class="summary-value">
                 ${activeView.mode === 'cy'
-                    ? `<input class="acct-balance-input" type="text" value="${fmtPlain(acctBalance)}"
-                    id="primary-acct-balance">`
+                    ? acct(`<input class="acct-balance-input" type="text" value="${fmtField(acctBalance)}"
+                    id="primary-acct-balance">`)
                     : `<span id="primary-acct-balance-text">${fmt(acctBalance)}</span>`}
             </span>
         </div>
@@ -439,8 +439,8 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
             ${isDue
                 ? (hasCharges || !isEditable()
                     ? `<span class="actual-derived" title="${isEditable() ? 'Sum of charges below' : 'Look-ahead only'}">${fmt(actual)}</span>`
-                    : `<input class="actual-input" type="text" value="${fmtPlain(actual)}"
-                        data-item="${esc(item.name)}" data-type="items" data-expected="${expected}" data-week="${weekIdx}">`)
+                    : acct(`<input class="actual-input" type="text" value="${fmtField(actual)}"
+                        data-item="${esc(item.name)}" data-type="items" data-expected="${expected}" data-week="${weekIdx}">`))
                 : ''}
         </td>
         <td class="col-variance ${wkVar > 0 ? 'negative' : wkVar < 0 ? 'positive' : ''}">${isDue && wkVar !== 0 ? fmtSigned(wkVar) : '—'}</td>
@@ -560,8 +560,8 @@ function buildContribSection(allContribs, weekIdx, wa, weekActuals) {
                 ${isDue
                     ? (hasCharges || !isEditable()
                         ? `<span class="actual-derived" title="${isEditable() ? 'Sum of charges below' : 'Look-ahead only'}">${fmt(actual)}</span>`
-                        : `<input class="actual-input" type="text" value="${fmtPlain(actual)}"
-                            data-item="${esc(item.name)}" data-type="contributions" data-expected="${expected}" data-week="${weekIdx}">`)
+                        : acct(`<input class="actual-input" type="text" value="${fmtField(actual)}"
+                            data-item="${esc(item.name)}" data-type="contributions" data-expected="${expected}" data-week="${weekIdx}">`))
                     : fmt(0)}
             </td>
             <td class="col-variance ${wkVar > 0 ? 'positive' : wkVar < 0 ? 'negative' : ''}">${wkVar !== 0 ? fmtSigned(wkVar) : '—'}</td>
@@ -703,7 +703,7 @@ export function setupPlannerEditing() {
     planner.addEventListener('blur', (e) => {
         if (e.target.id === 'primary-acct-balance' && activeView?.mode === 'cy') {
             const val = parseCurrency(e.target.value);
-            e.target.value = fmtPlain(val);
+            e.target.value = fmtField(val);
             activeView.budget.primaryAccountBalance = val;
             activeView.startBalance = val;
             saveBudgetCY(activeView.budget);
@@ -722,7 +722,7 @@ export function setupPlannerEditing() {
     planner.addEventListener('blur', (e) => {
         if (e.target.classList.contains('actual-input') && activeView && isEditable()) {
             const val = parseCurrency(e.target.value);
-            e.target.value = fmtPlain(val);
+            e.target.value = fmtField(val);
 
             const itemName = e.target.dataset.item;
             const type = e.target.dataset.type;

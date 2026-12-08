@@ -193,7 +193,7 @@ main { padding: 16px; max-width: 100%; }
 .budget-table[data-money] th:nth-child(4),
 .budget-table[data-money] td:nth-child(4),
 .budget-table[data-money] th:nth-child(5),
-.budget-table[data-money] td:nth-child(5) { width: 110px; }
+.budget-table[data-money] td:nth-child(5) { width: 120px; }
 .budget-table[data-money] th:nth-child(6),
 .budget-table[data-money] td:nth-child(6) { width: 100px; }
 .budget-table[data-money] th:nth-child(7),
@@ -4224,3 +4224,34 @@ main { padding: 24px; }
 .task-panel-activity h4,
 .task-panel-attachments h4 { color: var(--text); font-size: 0.95rem; }
 .acct-balance-input { color: var(--text); }
+
+/* ── Accounting-style figures (fmt / fmtSigned / acct() in data.js) ──
+   "$" (and any sign) pinned left, figure right-aligned. Stand-alone figures
+   get a fixed minimum width so stacked values share one "$" column; in
+   table cells and summary tiles the figure spans the full width. */
+.acct {
+    display: inline-flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5ch;
+    min-width: 11ch;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+td > .acct,
+.summary-value > .acct,
+.actual-derived > .acct { display: flex; min-width: 0; }
+.actual-derived { display: block; }
+/* Inputs take the figure slot; a fixed basis stops their default ~20ch width
+   from widening auto-layout columns (Planner) */
+.acct > input { flex: 1 1 calc(9ch + 10px); width: calc(9ch + 10px); min-width: 0; text-align: right; }
+/* Planner: keep figure columns compact so "$" sits near its figure;
+   Item and Comment take the spare width */
+.planner-week-table th.col-amount, .planner-week-table td.col-amount,
+.planner-week-table th.col-variance, .planner-week-table td.col-variance { width: 120px; }
+/* Line static figures up with the text inside inputs (1px border + 4px padding) */
+td .acct-num { padding-right: 5px; }
+/* Bonus table (2 cols, auto layout): keep its figure column as narrow as the
+   Annual column above it, so "$" stays near the figure */
+.budget-table:not([data-money]) th:last-child,
+.budget-table:not([data-money]) td:last-child { width: 120px; }

@@ -2,7 +2,7 @@
  * Transaction import — parse CSV, present for review, assign to budget GL lines.
  */
 
-import { fmtPlain, showToast, saveWeekActualsFor, sanitiseBankInbox } from '../../data.js';
+import { fmt, fmtPlain, showToast, saveWeekActualsFor, sanitiseBankInbox } from '../../data.js';
 import { fbSave, loadYear } from '../../firebase-sync.js';
 import { plannerYearOf, weekIndexInYear, FIRST_FINANCE_YEAR } from './years.js';
 import { state } from '../../state.js';
@@ -561,7 +561,7 @@ export function renderImportTab(transactions, budgetData, dupCount) {
             <td class="import-source">${tx.source}</td>
             <td class="import-merchant">${tx.merchant}</td>
             <td class="import-details" title="${tx.details}">${tx.details}</td>
-            <td class="import-amount ${tx.isRefund ? 'positive' : 'negative'}">${tx.isRefund ? '+' : ''}${fmtPlain(tx.amount)}</td>
+            <td class="import-amount ${tx.isRefund ? 'positive' : 'negative'}">${fmt(tx.amount, tx.isRefund ? '+' : '')}</td>
             <td class="import-category">${tx.category}</td>
             <td>${staticLabel ? '<span class="dim">' + staticLabel + '</span>' : '<select class="gl-select" data-tx-index="' + globalIdx + '">' + buildGlOptions(budgetData, tx.glLine) + '</select>'}</td>
             <td>${staticLabel ? '' : '<input type="checkbox" class="remember-check" data-tx-index="' + globalIdx + '" ' + (state.glMappings[tx.merchant] ? 'checked' : '') + ' title="Remember ' + tx.merchant + '">'}</td>

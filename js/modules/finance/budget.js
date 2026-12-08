@@ -3,7 +3,7 @@
  */
 
 import {
-    PAY_CYCLES, fmt, fmtPlain, fmtSigned,
+    PAY_CYCLES, fmt, fmtPlain, fmtSigned, fmtField, acct,
     weeklyToMonthly, weeklyToQuarterly, weeklyToAnnual,
     monthlyToWeekly, quarterlyToWeekly, annualToWeekly,
     getCurrentWeekly, migrateBudget, migrateItem,
@@ -85,7 +85,7 @@ function renderBonuses(data, pfx) {
         `;
     });
 
-    document.getElementById(pfx + 'bonus-total').textContent = fmt(tot);
+    document.getElementById(pfx + 'bonus-total').innerHTML = fmt(tot);
 }
 
 function deleteButton(pfx, section, i, name) {
@@ -259,7 +259,7 @@ function buildDetailPanel(item, pfx, idx, section, cycle) {
         html += '<table class="revision-table"><thead><tr><th>From Date</th><th>Weekly Rate</th><th>Reason</th><th></th></tr></thead><tbody>';
         html += `<tr class="revision-base">
             <td>1 Jan (base)</td>
-            <td>${fmtPlain(item.weekly)}</td>
+            <td>${fmt(item.weekly)}</td>
             <td class="dim">Original budget</td>
             <td></td>
         </tr>`;
@@ -267,9 +267,9 @@ function buildDetailPanel(item, pfx, idx, section, cycle) {
             html += `<tr>
                 <td><input class="editable date-input" type="date" value="${rev.fromDate}"
                     data-pfx="${pfx}" data-field="revision-date" data-index="${idx}" data-rev="${ri}" data-section="${section}"></td>
-                <td><input class="currency-input" type="text" value="${fmtPlain(rev.weekly)}"
+                <td>${acct(`<input class="currency-input" type="text" value="${fmtField(rev.weekly)}"
                     data-pfx="${pfx}" data-field="revision-weekly" data-index="${idx}" data-rev="${ri}" data-section="${section}"
-                    data-raw="${rev.weekly}"></td>
+                    data-raw="${rev.weekly}">`)}</td>
                 <td><input class="revision-reason" type="text" value="${escHtml(rev.reason || '')}" placeholder="Reason..."
                     data-pfx="${pfx}" data-field="revision-reason" data-index="${idx}" data-rev="${ri}" data-section="${section}"></td>
                 <td><button class="revision-delete" data-pfx="${pfx}" data-index="${idx}" data-rev="${ri}" data-section="${section}">&times;</button></td>
@@ -306,9 +306,9 @@ function el(tag, parent) {
 function currencyInput(value, pfx, field, index, prop, colorClass) {
     const cls = colorClass ? `currency-input ${colorClass}` : 'currency-input';
     const idxAttr = index !== null && index !== undefined ? `data-index="${index}"` : '';
-    return `<input class="${cls}" type="text" value="${fmtPlain(value)}"
+    return acct(`<input class="${cls}" type="text" value="${fmtField(value)}"
         data-pfx="${pfx}" data-field="${field}" ${idxAttr} data-prop="${prop}"
-        data-raw="${value}">`;
+        data-raw="${value}">`);
 }
 
 function setTotals(idPrefix, values, colorClass) {
@@ -316,7 +316,7 @@ function setTotals(idPrefix, values, colorClass) {
     values.forEach((v, i) => {
         const td = document.getElementById(idPrefix + suffixes[i]);
         if (td) {
-            td.textContent = fmt(v);
+            td.innerHTML = fmt(v);
             td.className = colorClass || '';
         }
     });
@@ -352,7 +352,7 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
             const data = getData();
             const val = parseCurrency(e.target.value);
             e.target.dataset.raw = val;
-            e.target.value = fmtPlain(val);
+            e.target.value = fmtField(val);
             applyBudgetChange(e.target, data, prefix);
             saveFn(data);
             renderBudgetTab(data, prefix);
@@ -516,7 +516,7 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
             const rev = getSection(data, sec)[idx].revisions[ri];
             if (rev) {
                 rev.weekly = val;
-                el.value = fmtPlain(val);
+                el.value = fmtField(val);
                 el.dataset.raw = val;
                 saveFn(data);
                 renderBudgetTab(data, prefix);

@@ -74,20 +74,30 @@ export function periodToWeekly(amount, cycle) {
     }
 }
 
-// ── Currency formatting (right-aligned in tables; tabular figures line up) ──
+// ── Currency formatting — accounting style: "$" pinned left, figure right ──
+// fmt / fmtSigned return HTML (.acct in style.css), so set them via innerHTML.
 
 export function fmtNum(n) {
     if (n === 0) return '-';
     return Math.abs(n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function fmt(n) {
-    return '$' + fmtNum(n);
+/** Wrap a figure (an .acct-num span or an input) in the accounting layout. */
+export function acct(figureHtml, sign = '') {
+    return `<span class="acct"><span class="acct-cur">${sign}$</span>${figureHtml}</span>`;
+}
+
+export function fmt(n, sign = '') {
+    return acct(`<span class="acct-num">${fmtNum(n)}</span>`, sign);
 }
 
 export function fmtSigned(n) {
-    if (n < 0) return '-$' + fmtNum(n);
-    return '$' + fmtNum(n);
+    return fmt(n, n < 0 ? '-' : '');
+}
+
+/** Value for an input wrapped in acct() — the "$" sits outside the input. */
+export function fmtField(n) {
+    return n < 0 ? '-' + fmtNum(n) : fmtNum(n);
 }
 
 /** For input values — no padding, just clean display */
