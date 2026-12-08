@@ -212,6 +212,10 @@ function maybeCleanupLegacyPMData() {
 
 let modulesBooted = false;
 
+// The open module survives a reload (per device), so a reload doesn't drop you
+// back on the first module. Finance and Projects remember their own sub-tabs.
+const ACTIVE_MODULE_KEY = 'ui_active_module';
+
 function bootModules() {
     if (modulesBooted) return;
     modulesBooted = true;
@@ -245,6 +249,7 @@ function bootModules() {
     });
 
     function activateModule(id) {
+        localStorage.setItem(ACTIVE_MODULE_KEY, id);
         for (const k in moduleEls) {
             moduleEls[k].style.display = k === id ? '' : 'none';
         }
@@ -252,6 +257,9 @@ function bootModules() {
             b.classList.toggle('active', b.dataset.module === id);
         });
     }
+
+    const savedModule = localStorage.getItem(ACTIVE_MODULE_KEY);
+    if (savedModule && moduleEls[savedModule]) activateModule(savedModule);
 
     // Notification bell lives in the shell header but is owned by the
     // projects module (data + UI). Pass an activator so notification clicks

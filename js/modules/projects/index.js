@@ -162,6 +162,8 @@ const DEFAULT_OVERVIEW_SORT = 'updated';
 // Overview sort + status filter are per-device view preferences, persisted in
 // localStorage (like celebrate.js's sound toggle) so they survive a reload.
 const OVERVIEW_SORT_PREF_KEY = 'projects_overview_sort';
+// Open list sub-tab (Overview / My Tasks / …) — survives a reload.
+const LIST_SUBTAB_PREF_KEY = 'projects_list_subtab';
 // v2: a comma-joined list of statuses to SHOW. Empty array = no filter (show
 // all). Replaces the old single-select 'projects_overview_status_filter' key.
 const OVERVIEW_STATUS_FILTER_PREF_KEY = 'projects_overview_statuses';
@@ -543,6 +545,7 @@ function renderList() {
             const v = btn.dataset.subtab;
             if (v && v !== subtab) {
                 mode.listSubtab = v;
+                localStorage.setItem(LIST_SUBTAB_PREF_KEY, v);
                 render();
             }
         });
@@ -2222,7 +2225,7 @@ function freshListMode() {
         detailView: DEFAULT_DETAIL_VIEW,
         overviewSort: loadOverviewSortPref(),
         overviewStatuses: loadOverviewStatusesPref(),
-        listSubtab: 'overview',
+        listSubtab: localStorage.getItem(LIST_SUBTAB_PREF_KEY) || 'overview',
         myTasksUser: null,
         myTasksCollapsed: { completed: true },
         dashboardDrill: null,

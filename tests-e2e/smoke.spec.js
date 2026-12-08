@@ -4834,3 +4834,32 @@ test.describe('Liability codes (P1…, S1…)', () => {
         expect((await saved(page)).outgoings[0].code).toBe('H1');
     });
 });
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Page tracking — reload reopens the last tab', () => {
+    test('Finance sub-tab (incl. Planner NY) survives a reload', async ({ page }) => {
+        await page.goto('/');
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator('.sub-tab-btn[data-planner-mode="ny"]').click();
+        await page.reload();
+        await expect(page.locator('.top-nav-btn[data-module="finance"]')).toHaveClass(/active/);
+        await expect(page.locator('.sub-tab-btn[data-planner-mode="ny"]')).toHaveClass(/active/);
+        await expect(page.locator('#planner')).toBeVisible();
+        await expect(page.locator('#planner .actual-input')).toHaveCount(0); // NY look-ahead, not CY
+
+        await page.locator('.sub-tab-btn[data-sub-tab="accounts"]').click();
+        await page.reload();
+        await expect(page.locator('#accounts')).toBeVisible();
+        await expect(page.locator('#budget-cy')).toBeHidden();
+    });
+
+    test('module and Projects sub-tab survive a reload', async ({ page }) => {
+        await page.goto('/');
+        await page.locator('.top-nav-btn[data-module="projects"]').click();
+        await page.locator('.projects-subtab[data-subtab="mytasks"]').click();
+        await page.reload();
+        await expect(page.locator('.top-nav-btn[data-module="projects"]')).toHaveClass(/active/);
+        await expect(page.locator('#module-projects')).toBeVisible();
+        await expect(page.locator('.projects-subtab[data-subtab="mytasks"]')).toHaveClass(/active/);
+    });
+});

@@ -40,6 +40,8 @@ function nyPlannerView() {
         startBalance: projectEndBalance(state.budgetCY, state.weekActuals, cy, getCurrentWeekIndex(cy)) };
 }
 
+const FINANCE_TAB_KEY = 'ui_finance_tab';
+
 const buildTemplate = (cy) => `
 <nav class="sub-nav">
     <button class="sub-tab-btn active" data-sub-tab="budget-cy">Budget CY${cy % 100}</button>
@@ -327,9 +329,12 @@ export function mount(host) {
         initPlanner(cyPlannerView());
     }
 
-    // Sub-tab switching within the Finance module
+    // Sub-tab switching within the Finance module. The open sub-tab is remembered
+    // (per device) so a reload reopens it — "planner:ny" for Planner NY.
+    const tabKey = btn => btn.dataset.subTab + (btn.dataset.plannerMode ? ':' + btn.dataset.plannerMode : '');
     host.querySelectorAll('.sub-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
+            localStorage.setItem(FINANCE_TAB_KEY, tabKey(btn));
             loadSeq++; // any tab activation (Planner NY included) supersedes a pending archive load
             host.querySelectorAll('.sub-tab-btn').forEach(b => b.classList.remove('active'));
             host.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
@@ -369,4 +374,8 @@ export function mount(host) {
     renderAccountsTab(state.accountsData);
     renderMappings(state.glMappings, state.budgetCY);
     renderBankInboxCard();
+
+    const savedTab = localStorage.getItem(FINANCE_TAB_KEY);
+    const savedBtn = [...host.querySelectorAll('.sub-tab-btn')].find(b => tabKey(b) === savedTab);
+    if (savedBtn && !savedBtn.classList.contains('active')) savedBtn.click();
 }

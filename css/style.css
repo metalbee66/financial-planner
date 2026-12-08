@@ -120,7 +120,7 @@ nav { display: flex; gap: 4px; flex-wrap: wrap; }
 main { padding: 16px; max-width: 100%; }
 #module-host { padding: 0; }
 .module-content { padding: 16px; }
-.year-bar { max-width: 960px; margin: 0 auto 12px; display: flex; align-items: center; gap: 12px; }
+.year-bar { max-width: 1280px; margin: 0 auto 12px; display: flex; align-items: center; gap: 12px; }
 .year-picker { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 0.82rem; }
 .archive-banner { color: var(--orange); font-size: 0.85rem; }
 .planner-banner { margin: 0 0 8px; }
@@ -139,7 +139,7 @@ main { padding: 16px; max-width: 100%; }
 /* ── Budget Tab ── */
 
 .budget-container {
-    max-width: 960px;
+    max-width: 1280px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -4294,3 +4294,13 @@ td .acct-num { padding-right: 5px; }
 .planner-week-table .col-code { width: 48px; text-align: left; color: var(--text-dim); font-weight: 600; }
 .budget-table.with-code th:nth-child(n+3),
 .budget-table.with-code td:nth-child(n+3) { padding-left: 8px; padding-right: 8px; }
+
+/* Budget lines stay on one row: the panel is wide enough for the names, and
+   on narrow windows an over-long name is cut with "…" rather than wrapped */
+.budget-table > :is(tbody, tfoot) > tr:not(.detail-row) > td:first-child,
+.budget-table.with-code > tbody > tr:not(.detail-row) > td:nth-child(2) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.budget-table.with-code > tbody > tr:not(.detail-row) > td:first-child { overflow: visible; }
