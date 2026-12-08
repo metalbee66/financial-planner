@@ -49,7 +49,7 @@ function renderIncome(data, pfx) {
         tr.innerHTML = `
             <td>
                 <span class="expand-toggle" data-pfx="${pfx}" data-index="${i}" data-section="income">${hasDetail ? '&#9660;' : '&#9654;'}</span>
-                ${item.name}
+                ${escHtml(item.name)}
                 ${item.revisions && item.revisions.length > 0 ? '<span class="revision-badge">' + item.revisions.length + ' rev</span>' : ''}
                 ${i >= 2 ? deleteButton(pfx, 'income', i, item.name) : '' /* rows 0-1 (Diana, Brad) feed renderResidual by position */}
             </td>
@@ -80,7 +80,7 @@ function renderBonuses(data, pfx) {
         tot += item.annual;
         const tr = el('tr', tbody);
         tr.innerHTML = `
-            <td>${item.name} ${deleteButton(pfx, 'bonuses', i, item.name)}</td>
+            <td>${escHtml(item.name)} ${deleteButton(pfx, 'bonuses', i, item.name)}</td>
             <td>${currencyInput(item.annual, pfx, 'bonuses', i, 'annual')}</td>
         `;
     });
@@ -89,7 +89,7 @@ function renderBonuses(data, pfx) {
 }
 
 function deleteButton(pfx, section, i, name) {
-    return `<button class="item-delete" type="button" title="Remove ${name}" data-pfx="${pfx}" data-section="${section}" data-index="${i}">&times;</button>`;
+    return `<button class="item-delete" type="button" title="Remove ${escHtml(name)}" data-pfx="${pfx}" data-section="${section}" data-index="${i}">&times;</button>`;
 }
 
 // ── Outgoings (with expandable revisions) ──

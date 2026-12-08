@@ -3595,6 +3595,18 @@ test.describe('Budget tab — add / remove income and bonus lines', () => {
         await expect(rows.nth(2).locator('.item-delete')).toHaveCount(1);
     });
 
+    test('a name with HTML in it renders as text', async ({ page }) => {
+        await openBudget(page, 'budget-cy');
+        const name = '<img src=x onerror="window.__xss=1"> "Q"';
+        page.once('dialog', d => d.accept(name));
+        await page.locator('#budget-cy .add-item-btn[data-section="bonuses"]').click();
+        const row = page.locator('#cy-bonus-body tr').last();
+        await expect(row.locator('td').first()).toContainText(name);
+        await expect(row.locator('img')).toHaveCount(0);
+        await expect(row.locator('.item-delete')).toHaveAttribute('title', 'Remove ' + name);
+        expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+    });
+
     test('cancelling the remove prompt keeps the line', async ({ page }) => {
         await openBudget(page, 'budget-cy');
         await expect(page.locator('#cy-bonus-body tr').first()).toBeVisible();
