@@ -65,6 +65,9 @@ const buildTemplate = (cy) => `
                     <td id="cy-income-total-quarterly"></td><td id="cy-income-total-annual"></td>
                 </tr></tfoot>
             </table>
+            <div class="add-item-bar">
+                <button class="add-item-btn" data-pfx="cy-" data-section="income">+ Add Income</button>
+            </div>
         </div>
         <div class="section-card">
             <h2 class="section-header bonus-header">Bonus / Tax Returns</h2>
@@ -73,6 +76,9 @@ const buildTemplate = (cy) => `
                 <tbody id="cy-bonus-body"></tbody>
                 <tfoot><tr class="total-row"><td>Total</td><td id="cy-bonus-total"></td></tr></tfoot>
             </table>
+            <div class="add-item-bar">
+                <button class="add-item-btn" data-pfx="cy-" data-section="bonuses">+ Add Bonus / Tax Return</button>
+            </div>
         </div>
         <div class="section-card">
             <h2 class="section-header outgoing-header">Outgoings</h2>
@@ -121,6 +127,9 @@ const buildTemplate = (cy) => `
                     <td id="ny-income-total-quarterly"></td><td id="ny-income-total-annual"></td>
                 </tr></tfoot>
             </table>
+            <div class="add-item-bar">
+                <button class="add-item-btn" data-pfx="ny-" data-section="income">+ Add Income</button>
+            </div>
         </div>
         <div class="section-card">
             <h2 class="section-header bonus-header">Bonus / Tax Returns</h2>
@@ -129,6 +138,9 @@ const buildTemplate = (cy) => `
                 <tbody id="ny-bonus-body"></tbody>
                 <tfoot><tr class="total-row"><td>Total</td><td id="ny-bonus-total"></td></tr></tfoot>
             </table>
+            <div class="add-item-bar">
+                <button class="add-item-btn" data-pfx="ny-" data-section="bonuses">+ Add Bonus / Tax Return</button>
+            </div>
         </div>
         <div class="section-card">
             <h2 class="section-header outgoing-header">Outgoings</h2>

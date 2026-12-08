@@ -51,6 +51,7 @@ function renderIncome(data, pfx) {
                 <span class="expand-toggle" data-pfx="${pfx}" data-index="${i}" data-section="income">${hasDetail ? '&#9660;' : '&#9654;'}</span>
                 ${item.name}
                 ${item.revisions && item.revisions.length > 0 ? '<span class="revision-badge">' + item.revisions.length + ' rev</span>' : ''}
+                ${i >= 2 ? deleteButton(pfx, 'income', i, item.name) : '' /* rows 0-1 (Diana, Brad) feed renderResidual by position */}
             </td>
             <td>${currencyInput(w, pfx, 'income', i, 'weekly', 'positive')}</td>
             <td class="positive">${fmt(m)}</td>
@@ -79,12 +80,16 @@ function renderBonuses(data, pfx) {
         tot += item.annual;
         const tr = el('tr', tbody);
         tr.innerHTML = `
-            <td>${item.name}</td>
+            <td>${item.name} ${deleteButton(pfx, 'bonuses', i, item.name)}</td>
             <td>${currencyInput(item.annual, pfx, 'bonuses', i, 'annual')}</td>
         `;
     });
 
     document.getElementById(pfx + 'bonus-total').textContent = fmt(tot);
+}
+
+function deleteButton(pfx, section, i, name) {
+    return `<button class="item-delete" type="button" title="Remove ${name}" data-pfx="${pfx}" data-section="${section}" data-index="${i}">&times;</button>`;
 }
 
 // ── Outgoings (with expandable revisions) ──
@@ -385,7 +390,27 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
                 });
                 saveFn(data);
                 renderBudgetTab(data, prefix);
+            } else if (sec === 'income' || sec === 'bonuses') {
+                const name = prompt('Enter item name:');
+                if (!name || !name.trim()) return;
+                data[sec].push(sec === 'income'
+                    ? { name: name.trim(), weekly: 0, comment: '', revisions: [] }
+                    : { name: name.trim(), annual: 0 });
+                saveFn(data);
+                renderBudgetTab(data, prefix);
             }
+        }
+
+        const delBtn = e.target.closest('.item-delete');
+        if (delBtn) {
+            const data = getData();
+            const sec = delBtn.dataset.section;
+            const idx = parseInt(delBtn.dataset.index);
+            const item = data[sec][idx];
+            if (!item || !confirm(`Remove "${item.name}"?`)) return;
+            data[sec].splice(idx, 1);
+            saveFn(data);
+            renderBudgetTab(data, prefix);
         }
     });
 

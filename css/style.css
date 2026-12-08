@@ -124,7 +124,8 @@ main { padding: 16px; max-width: 100%; }
 .year-picker { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 0.82rem; }
 .archive-banner { color: var(--orange); font-size: 0.85rem; }
 .planner-banner { margin: 0 0 8px; }
-.readonly-archive .add-item-bar { display: none; }
+.readonly-archive .add-item-bar,
+.readonly-archive .item-delete { display: none; }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 
@@ -839,7 +840,8 @@ select.editable { width: 100px; cursor: pointer; }
 .revision-reason:hover { border-color: var(--border); }
 .revision-reason:focus { border-color: var(--accent); outline: none; background: color-mix(in srgb, var(--accent) 5%, transparent); }
 
-.revision-delete {
+.revision-delete,
+.item-delete {
     background: transparent;
     border: none;
     color: var(--red);
@@ -848,7 +850,7 @@ select.editable { width: 100px; cursor: pointer; }
     padding: 0 4px;
     opacity: 0.6;
 }
-.revision-delete:hover { opacity: 1; }
+.revision-delete:hover, .item-delete:hover { opacity: 1; }
 
 .add-revision-btn {
     background: transparent;

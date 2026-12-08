@@ -3542,6 +3542,70 @@ test.describe('Budget tab — live budget after remote update', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+test.describe('Budget tab — add / remove income and bonus lines', () => {
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    async function openBudget(page, sectionId) {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator(`.sub-tab-btn[data-sub-tab="${sectionId}"]`).click();
+    }
+    async function savedBudget(page, off) {
+        return page.evaluate(async (o) => {
+            const { state } = await import('/js/state.js');
+            return JSON.parse(localStorage.getItem('budget_' + (state.financeYear + o)));
+        }, off);
+    }
+
+    for (const [label, sectionId, yearOffset] of [['CY', 'budget-cy', 0], ['NY', 'budget-ny', 1]]) {
+        test(`${label}: add then remove an income line and a bonus line`, async ({ page }) => {
+            await openBudget(page, sectionId);
+            const sec = page.locator(`#${sectionId}`);
+
+            page.once('dialog', d => d.accept('ZZ Side Gig'));
+            await sec.locator('.add-item-btn[data-section="income"]').click();
+            await expect(sec.locator('tbody[id$="income-body"]')).toContainText('ZZ Side Gig');
+            page.once('dialog', d => d.accept('ZZ Lotto'));
+            await sec.locator('.add-item-btn[data-section="bonuses"]').click();
+            await expect(sec.locator('tbody[id$="bonus-body"]')).toContainText('ZZ Lotto');
+
+            let saved = await savedBudget(page, yearOffset);
+            expect(saved.income.at(-1)).toMatchObject({ name: 'ZZ Side Gig', weekly: 0 });
+            expect(saved.bonuses.at(-1)).toEqual({ name: 'ZZ Lotto', annual: 0 });
+
+            page.once('dialog', d => d.accept());
+            await sec.locator('tbody[id$="income-body"] tr', { hasText: 'ZZ Side Gig' }).locator('.item-delete').click();
+            page.once('dialog', d => d.accept());
+            await sec.locator('tbody[id$="bonus-body"] tr', { hasText: 'ZZ Lotto' }).locator('.item-delete').click();
+            await expect(sec.locator('tbody[id$="income-body"]')).not.toContainText('ZZ Side Gig');
+            await expect(sec.locator('tbody[id$="bonus-body"]')).not.toContainText('ZZ Lotto');
+
+            saved = await savedBudget(page, yearOffset);
+            expect(saved.income.map(i => i.name)).not.toContain('ZZ Side Gig');
+            expect(saved.bonuses.map(b => b.name)).not.toContain('ZZ Lotto');
+        });
+    }
+
+    test('the first two income rows (Diana, Brad — read by Residual) have no remove button', async ({ page }) => {
+        await openBudget(page, 'budget-cy');
+        const rows = page.locator('#cy-income-body tr:not(.detail-row)');
+        await expect(rows.nth(0).locator('.item-delete')).toHaveCount(0);
+        await expect(rows.nth(1).locator('.item-delete')).toHaveCount(0);
+        await expect(rows.nth(2).locator('.item-delete')).toHaveCount(1);
+    });
+
+    test('cancelling the remove prompt keeps the line', async ({ page }) => {
+        await openBudget(page, 'budget-cy');
+        await expect(page.locator('#cy-bonus-body tr').first()).toBeVisible();
+        const before = await page.locator('#cy-bonus-body tr').count();
+        page.once('dialog', d => d.dismiss());
+        await page.locator('#cy-bonus-body .item-delete').first().click();
+        await expect(page.locator('#cy-bonus-body tr')).toHaveCount(before);
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 test.describe('Phase 0 — Module shell regression', () => {
 
     test('both top-level tabs mount without console errors', async ({ page }) => {
