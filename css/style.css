@@ -4255,3 +4255,6 @@ td .acct-num { padding-right: 5px; }
    Annual column above it, so "$" stays near the figure */
 .budget-table:not([data-money]) th:last-child,
 .budget-table:not([data-money]) td:last-child { width: 120px; }
+/* Inputs carry their own colour class (e.g. Income weekly): match the "$" to it */
+.acct:has(> input.positive) > .acct-cur { color: var(--green); }
+.acct:has(> input.negative) > .acct-cur { color: var(--red); }
