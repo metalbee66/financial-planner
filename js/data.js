@@ -210,8 +210,24 @@ export function recomputeAutoCalcContributions(data) {
 }
 
 /** Migrate old flat contributions object to new array format */
+/**
+ * Liability codes: P1, P2… for primary outgoings, S1, S2… for secondary. Stored on the
+ * item so a code never changes when lines are removed or reordered; the next code is one
+ * past the highest used, so a removed line's code is not reused.
+ */
+export function nextOutgoingCode(outgoings, prefix) {
+    const nums = outgoings
+        .map(o => (typeof o.code === 'string' && o.code.startsWith(prefix)) ? parseInt(o.code.slice(prefix.length), 10) : 0)
+        .filter(n => n > 0);
+    return prefix + (nums.length ? Math.max(...nums) + 1 : 1);
+}
+
 export function migrateBudget(data) {
     data.outgoings.forEach(migrateItem);
+    const primaryCount = data.primaryCount ?? 18;
+    data.outgoings.forEach((o, i) => {
+        if (!o.code) o.code = nextOutgoingCode(data.outgoings, i < primaryCount ? 'P' : 'S');
+    });
     data.income.forEach(migrateItem);
 
     // Convert old contributions object to contributionItems array

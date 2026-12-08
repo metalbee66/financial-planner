@@ -4266,3 +4266,31 @@ td .acct-num { padding-right: 5px; }
 }
 .not-due-toggle:hover { color: var(--text); }
 .not-due-arrow { display: inline-block; width: 1.2em; }
+
+/* ── Liability codes (P1…, S1…): own first column in Budget Outgoings + Planner ── */
+/* Budget Outgoings has the Code column in front, so its fixed widths shift by one */
+.budget-table[data-money].with-code th:nth-child(1),
+.budget-table[data-money].with-code td:nth-child(1) { width: 48px; min-width: 0; padding-right: 0; }
+.budget-table[data-money].with-code th:nth-child(2),
+.budget-table[data-money].with-code td:nth-child(2) { width: auto; min-width: 220px; }
+.budget-table[data-money].with-code th:nth-child(3),
+.budget-table[data-money].with-code td:nth-child(3),
+.budget-table[data-money].with-code th:nth-child(4),
+.budget-table[data-money].with-code td:nth-child(4),
+.budget-table[data-money].with-code th:nth-child(5),
+.budget-table[data-money].with-code td:nth-child(5) { width: 110px; }
+.budget-table[data-money].with-code th:nth-child(6),
+.budget-table[data-money].with-code td:nth-child(6) { width: 120px; }
+.budget-table[data-money].with-code th:nth-child(7),
+.budget-table[data-money].with-code td:nth-child(7) { width: 100px; }
+.budget-table[data-money].with-code th:nth-child(8),
+.budget-table[data-money].with-code td:nth-child(8) { width: 130px; }
+.budget-table.with-code tbody td:nth-child(2) { text-align: left; color: var(--text); font-weight: 500; white-space: normal; }
+.budget-table.with-code th:nth-child(2),
+.budget-table.with-code tfoot td:first-child { text-align: left; }
+.budget-table.with-code td.col-code { text-align: left; }
+.code-input { width: 100%; padding-left: 0; padding-right: 0; text-transform: uppercase; font-weight: 600; color: var(--text-dim); }
+.code-input:focus { color: var(--text); }
+.planner-week-table .col-code { width: 48px; text-align: left; color: var(--text-dim); font-weight: 600; }
+.budget-table.with-code th:nth-child(n+3),
+.budget-table.with-code td:nth-child(n+3) { padding-left: 8px; padding-right: 8px; }

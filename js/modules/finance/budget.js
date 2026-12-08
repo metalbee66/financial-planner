@@ -6,7 +6,7 @@ import {
     PAY_CYCLES, fmt, fmtPlain, fmtSigned, fmtField, acct,
     weeklyToMonthly, weeklyToQuarterly, weeklyToAnnual,
     monthlyToWeekly, quarterlyToWeekly, annualToWeekly,
-    getCurrentWeekly, migrateBudget, migrateItem,
+    getCurrentWeekly, migrateBudget, migrateItem, nextOutgoingCode,
     parseCurrency,
 } from '../../data.js';
 import { state } from '../../state.js';
@@ -131,6 +131,8 @@ function renderOutgoings(data, pfx) {
         const tr = el('tr', tbody);
         tr.className = 'outgoing-row';
         tr.innerHTML = `
+            <td class="col-code"><input class="editable code-input" type="text" value="${escHtml(item.code || '')}" maxlength="6"
+                data-pfx="${pfx}" data-field="outgoings" data-index="${i}" data-prop="code" aria-label="Code for ${escHtml(item.name)}"></td>
             <td>
                 <span class="expand-toggle" data-pfx="${pfx}" data-index="${i}" data-section="outgoings">${hasDetail ? '&#9660;' : '&#9654;'}</span>
                 ${escHtml(item.name)}
@@ -150,7 +152,7 @@ function renderOutgoings(data, pfx) {
         detailTr.className = 'detail-row';
         detailTr.id = `${pfx}outgoings-detail-${i}`;
         detailTr.style.display = 'none';
-        detailTr.innerHTML = `<td colspan="7">${buildDetailPanel(item, pfx, i, 'outgoings', item.cycle)}</td>`;
+        detailTr.innerHTML = `<td colspan="8">${buildDetailPanel(item, pfx, i, 'outgoings', item.cycle)}</td>`;
     });
 
     setTotals(pfx + 'outgoing-total', [totW, totM, totQ, totA], 'negative');
@@ -397,6 +399,7 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
                 const name = prompt('Enter item name:');
                 if (!name || !name.trim()) return;
                 data.outgoings.push({
+                    code: nextOutgoingCode(data.outgoings, 'S'), // appended lines fall in Secondary
                     name: name.trim(),
                     weekly: 0,
                     cycle: 'Monthly',
@@ -571,6 +574,8 @@ function applyBudgetChange(el, data, prefix) {
             item.weekly = quarterlyToWeekly(amount);
         } else if (prop === 'annual') {
             item.weekly = annualToWeekly(amount);
+        } else if (prop === 'code') {
+            item.code = el.value.trim().toUpperCase();
         } else {
             item[prop] = el.value;
         }

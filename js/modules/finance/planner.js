@@ -372,6 +372,7 @@ function buildSection(title, type, allItems, weekIdx, wa, weekActuals) {
     table.className = 'planner-week-table';
     table.innerHTML = `
         <thead><tr>
+            <th class="col-code">Code</th>
             <th class="col-item">Item</th>
             <th class="col-cycle">Cycle</th>
             <th class="col-amount">Expected</th>
@@ -400,7 +401,7 @@ function buildSection(title, type, allItems, weekIdx, wa, weekActuals) {
         // Separator doubles as the collapse toggle for the not-due rows
         const sep = document.createElement('tr');
         sep.className = 'separator-row';
-        sep.innerHTML = `<td colspan="8" class="separator-cell"><button type="button" class="not-due-toggle"
+        sep.innerHTML = `<td colspan="9" class="separator-cell"><button type="button" class="not-due-toggle"
             data-section="${type}" aria-expanded="${notDueOpen}"><span class="not-due-arrow">${notDueOpen ? '&#9660;' : '&#9654;'}</span>
             Not due this week (${notDue.length})</button></td>`;
         tbody.appendChild(sep);
@@ -436,6 +437,7 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
     const tr = document.createElement('tr');
     if (isDimmed) tr.className = 'not-due';
     tr.innerHTML = `
+        <td class="col-code">${esc(item.code || '')}</td>
         <td class="col-item">
             ${isDue && isEditable() ? `<span class="expand-toggle planner-expand" title="${detailOpen ? 'Hide charges' : 'Show charges'}">${detailOpen ? '&#9660;' : '&#9654;'}</span>` : ''}
             ${item.name}
@@ -464,7 +466,7 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
     `;
 
     if (!isEditable()) return [tr];
-    const detailTr = buildChargesDetailRow(item.name, weekIdx, charges, 'items', isDue);
+    const detailTr = buildChargesDetailRow(item.name, weekIdx, charges, 'items', isDue, 9);
     if (isDimmed) detailTr.classList.add('not-due');
     return [tr, detailTr];
 }
@@ -474,13 +476,13 @@ function buildItemRow(item, schedule, weekIdx, wa, weekActuals, isDimmed) {
  * the charges list + add-charge form. One detail row per main row; the
  * chevron in the main row toggles visibility.
  */
-function buildChargesDetailRow(itemName, weekIdx, charges, type, isDue) {
+function buildChargesDetailRow(itemName, weekIdx, charges, type, isDue, cols = 8) {
     const tr = document.createElement('tr');
     tr.className = 'detail-row planner-detail-row';
     tr.dataset.detailKey = `${type}|${itemName}`;
     const open = openChargeDetails.has(`${type}|${itemName}`);
     tr.style.display = open ? 'table-row' : 'none';
-    tr.innerHTML = `<td colspan="8">${chargesPanelHtml(itemName, weekIdx, charges, type, isDue)}</td>`;
+    tr.innerHTML = `<td colspan="${cols}">${chargesPanelHtml(itemName, weekIdx, charges, type, isDue)}</td>`;
     return tr;
 }
 

@@ -3620,11 +3620,11 @@ test.describe('Budget tab — add / remove income and bonus lines', () => {
 // ──────────────────────────────────────────────────────────────────────────
 test.describe('Budget tab — remove Outgoings lines', () => {
     const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
-    // First cell = expand arrow, name, optional "N rev" badge, optional ×.
+    // Item cell (after the Code cell) = expand arrow, name, optional "N rev" badge, optional ×.
     const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const row = (page, pfx, name) =>
         page.locator(`#${pfx}outgoing-body tr.outgoing-row`).filter({
-            has: page.locator('td:first-child', { hasText: new RegExp(`^\\W*${reEsc(name)}(\\s+\\d+ rev)?\\s*×?\\s*$`) }),
+            has: page.locator('td:nth-child(2)', { hasText: new RegExp(`^\\W*${reEsc(name)}(\\s+\\d+ rev)?\\s*×?\\s*$`) }),
         });
 
     async function openBudget(page, sectionId, actuals) {
@@ -4780,5 +4780,57 @@ test.describe('Planner — not-due rows collapse', () => {
 
         await toggle.click();
         await expect(notDue.first()).toBeHidden();
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Liability codes (P1…, S1…)', () => {
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+    async function openBudget(page) {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator('.sub-tab-btn[data-sub-tab="budget-cy"]').click();
+    }
+    const codes = page => page.locator('#cy-outgoing-body .code-input');
+    const codeValues = page => codes(page).evaluateAll(els => els.map(e => e.value));
+    const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('budget_2026')));
+
+    test('existing lines are numbered P1… (primary) and S1… (secondary), shown in Budget and Planner', async ({ page }) => {
+        await openBudget(page);
+        const pc = await page.evaluate(async () => (await import('/js/state.js')).state.budgetCY.primaryCount);
+        const values = await codeValues(page);
+        expect(values).toEqual(values.map((_, i) => i < pc ? `P${i + 1}` : `S${i - pc + 1}`));
+
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+        const plannerCodes = await page.locator('#planner .planner-week-table td.col-code').allTextContents();
+        expect(plannerCodes).toContain('P1');
+        expect(plannerCodes).toContain('S1');
+    });
+
+    test('a new line gets the next S code; removing a line renumbers nothing; codes are saved', async ({ page }) => {
+        await openBudget(page);
+        const before = await codeValues(page);
+        const lastS = Math.max(...before.filter(c => c.startsWith('S')).map(c => +c.slice(1)));
+
+        page.once('dialog', d => d.accept('ZZ New Bill'));
+        await page.locator('#budget-cy .add-item-btn[data-section="outgoings"]').click();
+        await expect(codes(page).last()).toHaveValue(`S${lastS + 1}`);
+
+        page.once('dialog', d => d.accept());
+        await page.locator('#cy-outgoing-body tr.outgoing-row').nth(1).locator('.item-delete').click();
+        await expect(codes(page)).toHaveCount(before.length);
+        const after = await codeValues(page);
+        expect(after).toEqual([...before.filter((_, i) => i !== 1), `S${lastS + 1}`]);
+        expect((await saved(page)).outgoings.map(o => o.code)).toEqual(after);
+    });
+
+    test('a code can be edited in the Budget tab', async ({ page }) => {
+        await openBudget(page);
+        const input = codes(page).first();
+        await input.fill('h1');
+        await input.press('Enter');
+        await expect(codes(page).first()).toHaveValue('H1');
+        expect((await saved(page)).outgoings[0].code).toBe('H1');
     });
 });

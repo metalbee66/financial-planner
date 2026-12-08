@@ -82,11 +82,11 @@ const buildTemplate = (cy) => `
         </div>
         <div class="section-card">
             <h2 class="section-header outgoing-header">Outgoings</h2>
-            <table class="budget-table" data-money>
-                <thead><tr><th>Item</th><th>Weekly</th><th>Monthly</th><th>Quarterly</th><th>Annual</th><th>Pay Cycle</th><th>First Payment</th></tr></thead>
+            <table class="budget-table with-code" data-money>
+                <thead><tr><th>Code</th><th>Item</th><th>Weekly</th><th>Monthly</th><th>Quarterly</th><th>Annual</th><th>Pay Cycle</th><th>First Payment</th></tr></thead>
                 <tbody id="cy-outgoing-body"></tbody>
                 <tfoot><tr class="total-row">
-                    <td>Total Outgoings</td>
+                    <td colspan="2">Total Outgoings</td>
                     <td id="cy-outgoing-total-weekly"></td><td id="cy-outgoing-total-monthly"></td>
                     <td id="cy-outgoing-total-quarterly"></td><td id="cy-outgoing-total-annual"></td>
                     <td colspan="2"></td>
@@ -144,11 +144,11 @@ const buildTemplate = (cy) => `
         </div>
         <div class="section-card">
             <h2 class="section-header outgoing-header">Outgoings</h2>
-            <table class="budget-table" data-money>
-                <thead><tr><th>Item</th><th>Weekly</th><th>Monthly</th><th>Quarterly</th><th>Annual</th><th>Pay Cycle</th><th>First Payment</th></tr></thead>
+            <table class="budget-table with-code" data-money>
+                <thead><tr><th>Code</th><th>Item</th><th>Weekly</th><th>Monthly</th><th>Quarterly</th><th>Annual</th><th>Pay Cycle</th><th>First Payment</th></tr></thead>
                 <tbody id="ny-outgoing-body"></tbody>
                 <tfoot><tr class="total-row">
-                    <td>Total Outgoings</td>
+                    <td colspan="2">Total Outgoings</td>
                     <td id="ny-outgoing-total-weekly"></td><td id="ny-outgoing-total-monthly"></td>
                     <td id="ny-outgoing-total-quarterly"></td><td id="ny-outgoing-total-annual"></td>
                     <td colspan="2"></td>
