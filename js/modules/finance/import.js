@@ -424,8 +424,11 @@ export function classifyAutoCategory(tx) {
 
 /** Suggest a GL line */
 function suggestGlLine(tx, mappings, allLines) {
-    if (mappings[tx.merchant] && mappings[tx.merchant] !== '-- Per Transaction --') {
-        return mappings[tx.merchant];
+    // A remembered match only counts while its line still exists; a removed
+    // line falls through to the category auto-match below.
+    const remembered = mappings[tx.merchant];
+    if (remembered && remembered !== '-- Per Transaction --' && allLines.includes(remembered)) {
+        return remembered;
     }
 
     const categoryMap = {
@@ -758,13 +761,20 @@ export function applyToPlanner(transactions, actualsByYear, cy) {
 
                 const existing = weekActuals[w].items[lineName];
                 if (existing) {
-                    // Merge with existing
-                    existing.actual = data.total;
+                    // `imported` = running total from imports. An earlier import's charges
+                    // are added to, never overwritten; a ticked/typed placeholder (no
+                    // `imported` yet) is replaced, as it always was, so it isn't double-counted.
+                    const earlier = existing.imported;
+                    existing.imported = (earlier || 0) + data.total;
+                    existing.actual = existing.imported;
                     existing.status = 'adjusted';
-                    existing.comment = data.charges.join('\n');
+                    existing.comment = earlier === undefined
+                        ? data.charges.join('\n')
+                        : [existing.comment, ...data.charges].filter(Boolean).join('\n');
                 } else {
                     weekActuals[w].items[lineName] = {
                         actual: data.total,
+                        imported: data.total,
                         status: 'adjusted',
                         comment: data.charges.join('\n'),
                     };

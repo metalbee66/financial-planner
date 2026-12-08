@@ -17,7 +17,7 @@ import {
     isValidBalanceRecord,
 } from './data.js';
 
-import { parseHsbcCsv, parseAmpCsv, classifyAutoCategory, normalizeDetails, groupByYearLineAndWeek, applyToPlanner, archivedYearsToLoad, importToastMessage } from './modules/finance/import.js';
+import { parseHsbcCsv, parseAmpCsv, classifyAutoCategory, normalizeDetails, groupByYearLineAndWeek, applyToPlanner, archivedYearsToLoad, importToastMessage, autoSuggest } from './modules/finance/import.js';
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -430,6 +430,45 @@ test('applyToPlanner: year missing from actualsByYear (load failed) is skipped, 
     const r = applyToPlanner([ptx(2027, 1, 2), ptx(2027, 1, 4)], { 2027: {} }, 2027);
     eq(r.applied, 1); eq(r.skipped, 1); eq(r.appliedTxs.length, 1);
     falsy(2026 in r.actualsByYear, 'no 2026 actuals');
+});
+
+test('applyToPlanner: a second import into the same week and line adds to it, not overwrites', () => {
+    const wa = { 0: { items: { Power: { actual: 40, imported: 40, status: 'adjusted', comment: 'first batch', charges: [] } }, contributions: {} } };
+    const r = applyToPlanner([ptx(2026, 1, 6, { amount: 60 })], { 2026: wa }, 2026);
+    const e = r.actualsByYear[2026][0].items.Power;
+    eq(e.actual, 100); eq(e.imported, 100);
+    truthy(e.comment.startsWith('first batch\n'), 'keeps the earlier comment');
+    truthy(e.comment.includes('$60.00'), 'appends the new charge');
+});
+
+test('applyToPlanner: two separate imports into an empty week add up', () => {
+    const r1 = applyToPlanner([ptx(2026, 1, 5, { amount: 40 })], { 2026: {} }, 2026);
+    const r2 = applyToPlanner([ptx(2026, 1, 7, { amount: 60 })], r1.actualsByYear, 2026);
+    eq(r2.actualsByYear[2026][0].items.Power.actual, 100);
+});
+
+test('applyToPlanner: a ticked placeholder (scheduled amount, no import yet) is replaced, not added to', () => {
+    const wa = { 0: { items: { Power: { actual: 400, status: 'confirmed', comment: '', charges: [] } }, contributions: {} } };
+    const r = applyToPlanner([ptx(2026, 1, 5, { amount: 380 })], { 2026: wa }, 2026);
+    eq(r.actualsByYear[2026][0].items.Power.actual, 380);
+});
+
+test('autoSuggest: a remembered match to a removed line falls back to the category auto-match', () => {
+    const tx = ptx(2026, 3, 3, { glLine: '', merchant: 'WOOLIES', category: 'Groceries' });
+    autoSuggest([tx], { WOOLIES: 'Old Removed Line' }, ['Groceries', '-- Ignore --', '-- Other --'], new Set());
+    eq(tx.glLine, 'Groceries');
+});
+
+test('autoSuggest: a remembered match to a removed line with no category match is left unassigned', () => {
+    const tx = ptx(2026, 3, 3, { glLine: '', merchant: 'ACME', category: '' });
+    autoSuggest([tx], { ACME: 'Old Removed Line' }, ['Groceries', '-- Ignore --'], new Set());
+    eq(tx.glLine, '');
+});
+
+test('autoSuggest: a remembered match to a live line still wins', () => {
+    const tx = ptx(2026, 3, 3, { glLine: '', merchant: 'WOOLIES', category: 'Groceries' });
+    autoSuggest([tx], { WOOLIES: 'Lifestyle Spending' }, ['Groceries', 'Lifestyle Spending'], new Set());
+    eq(tx.glLine, 'Lifestyle Spending');
 });
 
 test('archivedYearsToLoad: an Other-only archived year is loaded; applyToPlanner puts it in appliedTxs, not applied', () => {

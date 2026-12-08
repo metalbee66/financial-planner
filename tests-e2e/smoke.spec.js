@@ -3618,6 +3618,80 @@ test.describe('Budget tab — add / remove income and bonus lines', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+test.describe('Budget tab — remove Outgoings lines', () => {
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+    // First cell = expand arrow, name, optional "N rev" badge, optional ×.
+    const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const row = (page, pfx, name) =>
+        page.locator(`#${pfx}outgoing-body tr.outgoing-row`).filter({
+            has: page.locator('td:first-child', { hasText: new RegExp(`^\\W*${reEsc(name)}(\\s+\\d+ rev)?\\s*×?\\s*$`) }),
+        });
+
+    async function openBudget(page, sectionId, actuals) {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        if (actuals) await page.evaluate(a => localStorage.setItem('week_actuals_2026', JSON.stringify(a)), actuals);
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator(`.sub-tab-btn[data-sub-tab="${sectionId}"]`).click();
+    }
+    async function savedBudget(page, year) {
+        return page.evaluate(y => JSON.parse(localStorage.getItem('budget_' + y)), year);
+    }
+    const POWER_PAID = { 0: { items: { Power: { actual: 120, status: 'adjusted', comment: '', charges: [] } }, contributions: {} } };
+
+    test('CY: a line with no recorded charges can be removed', async ({ page }) => {
+        await openBudget(page, 'budget-cy', POWER_PAID);
+        page.once('dialog', d => d.accept());
+        await row(page, 'cy-', 'Kids').locator('.item-delete').click();
+        await expect(row(page, 'cy-', 'Kids')).toHaveCount(0);
+        const saved = await savedBudget(page, 2026);
+        expect(saved.outgoings.map(o => o.name)).not.toContain('Kids');
+    });
+
+    test('CY: a line with recorded charges has no remove button', async ({ page }) => {
+        await openBudget(page, 'budget-cy', POWER_PAID);
+        await expect(row(page, 'cy-', 'Power')).toHaveCount(1);
+        await expect(row(page, 'cy-', 'Power').locator('.item-delete')).toHaveCount(0);
+        await expect(row(page, 'cy-', 'Water').locator('.item-delete')).toHaveCount(1);
+    });
+
+    test('CY: charges recorded after render block the remove at click time', async ({ page }) => {
+        await openBudget(page, 'budget-cy');
+        await page.evaluate(async () => {
+            const { state } = await import('/js/state.js');
+            state.weekActuals[3] = { items: { Kids: { actual: 15, status: 'adjusted', comment: '', charges: [] } }, contributions: {} };
+        });
+        let msg = '';
+        page.once('dialog', d => { msg = d.message(); d.accept(); });
+        await row(page, 'cy-', 'Kids').locator('.item-delete').click();
+        await expect.poll(() => msg).toContain("can't be removed");
+        await expect(row(page, 'cy-', 'Kids')).toHaveCount(1);
+        await expect(row(page, 'cy-', 'Kids').locator('.item-delete')).toHaveCount(0);
+    });
+
+    test('removing a Primary line keeps every later line in its group', async ({ page }) => {
+        await openBudget(page, 'budget-cy');
+        const before = await savedBudget(page, 2026) || await page.evaluate(async () => (await import('/js/state.js')).state.budgetCY);
+        const pc = before.primaryCount ?? 18;
+        page.once('dialog', d => d.accept());
+        await row(page, 'cy-', 'Land Tax').locator('.item-delete').click();
+        await expect(row(page, 'cy-', 'Land Tax')).toHaveCount(0);
+        const saved = await savedBudget(page, 2026);
+        expect(saved.primaryCount).toBe(pc - 1);
+        expect(saved.outgoings[saved.primaryCount].name).toBe('Groceries');
+    });
+
+    test('NY: a line can be removed (NY has no recorded charges)', async ({ page }) => {
+        await openBudget(page, 'budget-ny', POWER_PAID);
+        page.once('dialog', d => d.accept());
+        await row(page, 'ny-', 'Power').locator('.item-delete').click();
+        await expect(row(page, 'ny-', 'Power')).toHaveCount(0);
+        const saved = await savedBudget(page, 2027);
+        expect(saved.outgoings.map(o => o.name)).not.toContain('Power');
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 test.describe('Phase 0 — Module shell regression', () => {
 
     test('both top-level tabs mount without console errors', async ({ page }) => {

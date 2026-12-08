@@ -9,6 +9,7 @@ import {
     getCurrentWeekly, migrateBudget, migrateItem,
     parseCurrency,
 } from '../../data.js';
+import { state } from '../../state.js';
 
 export function renderBudgetTab(data, prefix) {
     migrateBudget(data);
@@ -88,6 +89,19 @@ function renderBonuses(data, pfx) {
     document.getElementById(pfx + 'bonus-total').innerHTML = fmt(tot);
 }
 
+/** The year's recorded Planner actuals behind a Budget tab: CY only (NY has none; archives are read-only). */
+function recordedActualsFor(pfx) {
+    return pfx === 'cy-' && state.archiveBudgetYear == null ? state.weekActuals : null;
+}
+
+/** A line with any real figure recorded against it this year can't be removed. */
+function hasRecordedCharges(name, actuals) {
+    return Object.values(actuals || {}).some(wa => {
+        const e = wa?.items?.[name];
+        return !!e && ((e.actual || 0) !== 0 || (e.charges || []).length > 0);
+    });
+}
+
 function deleteButton(pfx, section, i, name) {
     return `<button class="item-delete" type="button" title="Remove ${escHtml(name)}" data-pfx="${pfx}" data-section="${section}" data-index="${i}">&times;</button>`;
 }
@@ -98,6 +112,7 @@ function renderOutgoings(data, pfx) {
     const tbody = document.getElementById(pfx + 'outgoing-body');
     tbody.innerHTML = '';
     let totW = 0, totM = 0, totQ = 0, totA = 0;
+    const actuals = recordedActualsFor(pfx);
 
     data.outgoings.forEach((item, i) => {
         migrateItem(item);
@@ -118,8 +133,9 @@ function renderOutgoings(data, pfx) {
         tr.innerHTML = `
             <td>
                 <span class="expand-toggle" data-pfx="${pfx}" data-index="${i}" data-section="outgoings">${hasDetail ? '&#9660;' : '&#9654;'}</span>
-                ${item.name}
+                ${escHtml(item.name)}
                 ${item.revisions.length > 0 ? '<span class="revision-badge">' + item.revisions.length + ' rev</span>' : ''}
+                ${hasRecordedCharges(item.name, actuals) ? '' : deleteButton(pfx, 'outgoings', i, item.name)}
             </td>
             <td class="negative">${editCol === 'weekly' ? currencyInput(w, pfx, 'outgoings', i, 'weekly', 'negative') : fmt(w)}</td>
             <td class="negative">${editCol === 'monthly' ? currencyInput(m, pfx, 'outgoings', i, 'monthly', 'negative') : fmt(m)}</td>
@@ -407,8 +423,17 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
             const sec = delBtn.dataset.section;
             const idx = parseInt(delBtn.dataset.index);
             const item = data[sec][idx];
-            if (!item || !confirm(`Remove "${item.name}"?`)) return;
+            if (!item) return;
+            if (sec === 'outgoings' && hasRecordedCharges(item.name, recordedActualsFor(prefix))) {
+                alert(`"${item.name}" has charges recorded this year, so it can't be removed.`);
+                renderBudgetTab(data, prefix);
+                return;
+            }
+            if (!confirm(`Remove "${item.name}"?`)) return;
             data[sec].splice(idx, 1);
+            // Outgoings split into Primary/Secondary by position: keep later lines in their group.
+            const primaryCount = data.primaryCount ?? 18;
+            if (sec === 'outgoings' && idx < primaryCount) data.primaryCount = primaryCount - 1;
             saveFn(data);
             renderBudgetTab(data, prefix);
         }
