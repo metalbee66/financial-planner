@@ -24,6 +24,10 @@ const isEditable = () => activeView.mode !== 'ny';
 // Cleared on week change and on initPlanner (a new view), so each week starts collapsed.
 const openChargeDetails = new Set();
 
+// Liability sections ('primary' / 'secondary') whose "Not due this week" rows
+// are expanded. Collapsed by default; the choice holds across weeks this session.
+const openNotDue = new Set();
+
 export function initPlanner(view) {
     activeView = view;
     openChargeDetails.clear();
@@ -384,17 +388,21 @@ function buildSection(title, type, allItems, weekIdx, wa, weekActuals) {
     const notDue = allItems.filter(s => !countsInWeek(s.schedule[weekIdx], wa.items?.[s.item.name]));
 
     const tbody = document.createElement('tbody');
+    const notDueOpen = openNotDue.has(type);
+    if (!notDueOpen) tbody.classList.add('not-due-collapsed');
 
     due.forEach(({ item, schedule }) => {
         buildItemRow(item, schedule, weekIdx, wa, weekActuals, false)
             .forEach(r => tbody.appendChild(r));
     });
 
-    if (notDue.length > 0 && due.length > 0) {
-        // Separator
+    if (notDue.length > 0) {
+        // Separator doubles as the collapse toggle for the not-due rows
         const sep = document.createElement('tr');
         sep.className = 'separator-row';
-        sep.innerHTML = '<td colspan="8" class="separator-cell">Not due this week</td>';
+        sep.innerHTML = `<td colspan="8" class="separator-cell"><button type="button" class="not-due-toggle"
+            data-section="${type}" aria-expanded="${notDueOpen}"><span class="not-due-arrow">${notDueOpen ? '&#9660;' : '&#9654;'}</span>
+            Not due this week (${notDue.length})</button></td>`;
         tbody.appendChild(sep);
     }
 
@@ -798,6 +806,17 @@ export function setupPlannerEditing() {
 
         saveActuals();
         refresh();
+    });
+
+    // "Not due this week" expand/collapse
+    planner.addEventListener('click', (e) => {
+        const btn = e.target.closest('.not-due-toggle');
+        if (!btn) return;
+        const open = btn.closest('tbody').classList.toggle('not-due-collapsed') === false;
+        btn.setAttribute('aria-expanded', String(open));
+        btn.querySelector('.not-due-arrow').innerHTML = open ? '&#9660;' : '&#9654;';
+        if (open) openNotDue.add(btn.dataset.section);
+        else openNotDue.delete(btn.dataset.section);
     });
 
     // Charge detail expand/collapse

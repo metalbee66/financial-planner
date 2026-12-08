@@ -4757,3 +4757,28 @@ test.describe('Year rollover — finance UI', () => {
         await expect(page.locator('#budget-cy .archive-banner')).toHaveCount(0);
     });
 });
+
+// ──────────────────────────────────────────────────────────────────────────
+test.describe('Planner — not-due rows collapse', () => {
+    test('not-due liabilities start collapsed behind a toggle with a count; toggle shows and hides them', async ({ page }) => {
+        await page.goto('/');
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator('.sub-tab-btn[data-sub-tab="planner"]:not([data-planner-mode])').click();
+        const tbody = page.locator('#planner tbody:has(.not-due-toggle)').first();
+        const toggle = tbody.locator('.not-due-toggle');
+        await expect(toggle).toBeVisible();
+        const notDue = tbody.locator('tr.not-due:not(.planner-detail-row)');
+        const n = await notDue.count();
+        expect(n).toBeGreaterThan(0);
+        await expect(toggle).toContainText(`Not due this week (${n})`);
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(notDue.first()).toBeHidden();
+
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(notDue.first()).toBeVisible();
+
+        await toggle.click();
+        await expect(notDue.first()).toBeHidden();
+    });
+});

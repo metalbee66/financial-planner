@@ -4258,3 +4258,11 @@ td .acct-num { padding-right: 5px; }
 /* Inputs carry their own colour class (e.g. Income weekly): match the "$" to it */
 .acct:has(> input.positive) > .acct-cur { color: var(--green); }
 .acct:has(> input.negative) > .acct-cur { color: var(--red); }
+/* Planner: "Not due this week" rows collapse behind the separator toggle */
+.not-due-collapsed > tr.not-due { display: none; }
+.not-due-toggle {
+    background: none; border: none; padding: 0; cursor: pointer;
+    font: inherit; color: inherit;
+}
+.not-due-toggle:hover { color: var(--text); }
+.not-due-arrow { display: inline-block; width: 1.2em; }
