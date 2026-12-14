@@ -380,6 +380,7 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
     // Select and date inputs (not inside detail rows)
     section.addEventListener('change', (e) => {
         const el = e.target;
+        if (el.type === 'date') return; // committed on blur below
         if (el.classList.contains('editable') && !el.closest('.detail-row')) {
             const data = getData();
             applyBudgetChange(el, data, prefix);
@@ -387,6 +388,35 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
             renderBudgetTab(data, prefix);
         }
     });
+
+    // Date boxes commit when you leave them, not on 'change': Chrome fires 'change'
+    // after a single keystroke once the date is valid (typing "1" of "15" gives the
+    // 1st), and the save + redraw then throws the box away mid-typing. A blank or
+    // half-typed date on leaving restores the stored date instead of saving ''.
+    section.addEventListener('blur', (e) => {
+        const el = e.target;
+        if (el.type !== 'date' || !el.classList.contains('editable')) return;
+        const data = getData();
+        const isRevision = el.dataset.field === 'revision-date';
+        const idx = parseInt(el.dataset.index);
+        const sec = el.dataset.section;
+        const stored = isRevision
+            ? getSection(data, sec)[idx]?.revisions[parseInt(el.dataset.rev)]?.fromDate
+            : data.outgoings[idx]?.firstPayment;
+        if (el.value === stored) return;
+        if (el.value) {
+            if (isRevision) {
+                const item = getSection(data, sec)[idx];
+                item.revisions[parseInt(el.dataset.rev)].fromDate = el.value;
+                item.revisions.sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+            } else {
+                applyBudgetChange(el, data, prefix);
+            }
+            saveFn(data);
+        }
+        renderBudgetTab(data, prefix);
+        if (isRevision) reopenDetail(sec, idx);
+    }, true);
 
     // Add new budget line item
     section.addEventListener('click', (e) => {
@@ -513,7 +543,7 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
     section.addEventListener('change', (e) => {
         const el = e.target;
         const field = el.dataset.field;
-        if (!field || !field.startsWith('revision-')) return;
+        if (!field || !field.startsWith('revision-') || field === 'revision-date') return;
         const data = getData();
         const idx = parseInt(el.dataset.index);
         const ri = parseInt(el.dataset.rev);
@@ -521,10 +551,7 @@ export function setupBudgetEditing(sectionId, prefix, getData, saveFn) {
         const rev = getSection(data, sec)[idx].revisions[ri];
         if (!rev) return;
 
-        if (field === 'revision-date') {
-            rev.fromDate = el.value;
-            getSection(data, sec)[idx].revisions.sort((a, b) => a.fromDate.localeCompare(b.fromDate));
-        } else if (field === 'revision-reason') {
+        if (field === 'revision-reason') {
             rev.reason = el.value;
         }
         saveFn(data);

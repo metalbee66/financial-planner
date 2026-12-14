@@ -3618,6 +3618,67 @@ test.describe('Budget tab — add / remove income and bonus lines', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+test.describe('Budget tab — typing a date', () => {
+    test.use({ locale: 'en-AU' }); // dd/mm/yyyy segments: the first click lands on the day
+    const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
+
+    async function openBudget(page) {
+        await page.clock.install({ time: BEFORE_CUTOVER });
+        await page.reload();
+        await page.locator('.top-nav-btn[data-module="finance"]').click();
+        await page.locator('.sub-tab-btn[data-sub-tab="budget-cy"]').click();
+    }
+    // Tab only moves between the day/month/year parts, so leave the box by clicking away.
+    const leave = page => page.locator('#budget-cy h2').first().click();
+    const savedOutgoing = (page, i) => page.evaluate(
+        idx => JSON.parse(localStorage.getItem('budget_2026')).outgoings[idx], i);
+
+    test('First Payment: typing a two-digit day keeps the box and saves the full date on leaving', async ({ page }) => {
+        await openBudget(page);
+        const sel = '#cy-outgoing-body input.date-input[data-index="3"]';
+        const before = await page.locator(sel).inputValue();           // e.g. 2026-01-18
+        await page.locator(sel).click({ position: { x: 8, y: 8 } });   // day segment
+        await page.keyboard.type('1');
+        await expect(page.locator(sel)).toBeFocused();                 // was: redrawn after 1 digit
+        await page.keyboard.type('5');
+        await leave(page);
+        const want = before.slice(0, 8) + '15';
+        await expect(page.locator(sel)).toHaveValue(want);
+        expect((await savedOutgoing(page, 3)).firstPayment).toBe(want);
+    });
+
+    test('First Payment: clearing the date and leaving puts the old date back', async ({ page }) => {
+        await openBudget(page);
+        const sel = '#cy-outgoing-body input.date-input[data-index="3"]';
+        const before = await page.locator(sel).inputValue();
+        await page.locator(sel).click({ position: { x: 8, y: 8 } });
+        await page.keyboard.press('Backspace');                        // day blank → value ''
+        await leave(page);
+        await expect(page.locator(sel)).toHaveValue(before);
+        // Nothing is saved (storage may still be empty); the live budget keeps the old date.
+        const live = await page.evaluate(async () => (await import('/js/state.js')).state.budgetCY.outgoings[3].firstPayment);
+        expect(live).toBe(before);
+    });
+
+    test('revision date: typing a two-digit day keeps the box and saves the full date', async ({ page }) => {
+        await openBudget(page);
+        await page.locator('#cy-outgoing-body .expand-toggle[data-index="3"]').click();
+        await page.locator('#cy-outgoings-detail-3 .add-revision-btn').click();
+        const sel = '#cy-outgoings-detail-3 input[data-field="revision-date"]';
+        await expect(page.locator(sel)).toBeVisible();
+        const before = await page.locator(sel).inputValue();
+        await page.locator(sel).click({ position: { x: 8, y: 8 } });
+        await page.keyboard.type('2');
+        await expect(page.locator(sel)).toBeFocused();
+        await page.keyboard.type('7');
+        await leave(page);
+        const want = before.slice(0, 8) + '27';
+        await expect(page.locator(sel)).toHaveValue(want);
+        expect((await savedOutgoing(page, 3)).revisions[0].fromDate).toBe(want);
+    });
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 test.describe('Budget tab — remove Outgoings lines', () => {
     const BEFORE_CUTOVER = new Date('2026-12-05T10:00:00');
     // Item cell (after the Code cell) = expand arrow, name, optional "N rev" badge, optional ×.
